@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Film, Radio, RefreshCw, Users, X } from 'lucide-react';
+import { Activity, BarChart3, Film, Radio, RefreshCw, Users, X } from 'lucide-react';
 import { ferrofinApi, formatError } from '../api/client';
-import { formatDurationSeconds, formatTimeAgo } from '../api/format';
+import { formatBytes, formatDurationSeconds, formatTimeAgo } from '../api/format';
 import type {
   PlaybackLiveSessionDto,
   PlaybackOverviewDto,
@@ -15,8 +15,19 @@ const RANGES = [
   { days: 90, label: '近 90 天' },
 ];
 
+type UserSortKey = 'BytesDesc' | 'PlaysDesc' | 'WatchedDesc';
+
+const USER_SORTS: Array<{ key: UserSortKey; label: string }> = [
+  { key: 'BytesDesc', label: '按流量' },
+  { key: 'PlaysDesc', label: '按次数' },
+  { key: 'WatchedDesc', label: '按时长' },
+];
+
+const HIGH_DAILY_TRAFFIC_BYTES = 30 * 1024 * 1024 * 1024;
+
 export function StatsPage() {
   const [rangeDays, setRangeDays] = useState(7);
+  const [userSort, setUserSort] = useState<UserSortKey>('BytesDesc');
   const [overview, setOverview] = useState<PlaybackOverviewDto | null>(null);
   const [live, setLive] = useState<PlaybackLiveSessionDto[]>([]);
   const [userRows, setUserRows] = useState<PlaybackUserRowDto[]>([]);
@@ -35,7 +46,7 @@ export function StatsPage() {
         ferrofinApi.get<PlaybackLiveSessionDto[]>('/Ferrofin/Playback/Live').catch(() => []),
         ferrofinApi
           .get<{ Items?: PlaybackUserRowDto[] } | PlaybackUserRowDto[]>('/Ferrofin/Playback/Users', {
-            query: { RangeDays: rangeDays, Limit: 30 },
+            query: { RangeDays: rangeDays, Sort: userSort, Page: 1, PageSize: 50 },
           })
           .catch(() => []),
       ]);
@@ -48,7 +59,7 @@ export function StatsPage() {
     } finally {
       setLoading(false);
     }
-  }, [rangeDays]);
+  }, [rangeDays, userSort]);
 
   useEffect(() => {
     void loadAll();
@@ -63,12 +74,17 @@ export function StatsPage() {
     }
   };
 
+  const isHighTraffic = (bytes?: number) => {
+    const val = bytes ?? 0;
+    return val / Math.max(1, rangeDays) >= HIGH_DAILY_TRAFFIC_BYTES;
+  };
+
   return (
     <>
       <div className="row-between">
         <div>
-          <h2 style={{ margin: 0, fontSize: 17 }}>播放统计</h2>
-          <div className="muted">实时流、观看时长与热门排行</div>
+          <h2 style={{ margin: 0, fontSize: 17 }}>播放与流量统计</h2>
+          <div className="muted">实时在播、出站流量排查与观看排行</div>
         </div>
         <button className="btn btn-sm" type="button" onClick={() => void loadAll()} disabled={loading}>
           <RefreshCw size={14} className={loading ? 'spin' : ''} />
@@ -92,6 +108,13 @@ export function StatsPage() {
       {error && <div className="banner error">{error}</div>}
 
       <div className="kpi-grid">
+        <div className="kpi-box" style={{ gridColumn: '1 / -1' }}>
+          <div className="kpi-label">窗口总出站流量</div>
+          <div className="row-between" style={{ alignItems: 'baseline' }}>
+            <div className="kpi-value pink">{formatBytes(overview?.TotalBytesSent ?? 0)}</div>
+            <span className="muted">媒体流 {formatBytes(overview?.MediaBytesSent ?? 0)}</span>
+          </div>
+        </div>
         <div className="kpi-box">
           <div className="kpi-label">实时播放会话</div>
           <div className="kpi-value cyan">{overview?.LiveSessions ?? live.length}</div>
@@ -110,6 +133,45 @@ export function StatsPage() {
           <div className="kpi-label">活跃观影用户</div>
           <div className="kpi-value">{overview?.ActiveUsers ?? 0}</div>
         </div>
+      </div>
+
+      <div className="card col">
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h3 className="card-title">
+            <Activity size={16} color="var(--pink-main)" />
+            流量消耗 Top 5（异常排查）
+          </h3>
+        </div>
+        {(overview?.TopTrafficUsers ?? []).length === 0 ? (
+          <div className="muted">该时间窗口内暂无流量数据</div>
+        ) : (
+          (overview?.TopTrafficUsers ?? []).map((u, idx) => (
+            <div
+              key={u.UserId || idx}
+              className="list-item row-between"
+              style={{ cursor: 'pointer' }}
+              onClick={() =>
+                u.UserId &&
+                void openDetail(
+                  `${u.Name || '用户'} 流量与播放详情`,
+                  `/Ferrofin/Playback/Users/${encodeURIComponent(u.UserId)}`
+                )
+              }
+            >
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <strong>
+                  #{idx + 1} {u.Name || '未命名'}
+                </strong>
+                <div className="muted">
+                  媒体流 {formatBytes(u.MediaBytesSent ?? 0)} · {u.RequestCount ?? 0} 次请求
+                </div>
+              </div>
+              <span className={`chip ${isHighTraffic(u.BytesSent) ? 'danger' : 'pink'}`}>
+                {formatBytes(u.BytesSent ?? 0)}
+              </span>
+            </div>
+          ))
+        )}
       </div>
 
       <div className="card col">
@@ -135,6 +197,72 @@ export function StatsPage() {
                 {s.UserName || '用户'} · {s.Client || '客户端'} · {s.PlayMethod || 'DirectPlay'} ·{' '}
                 {formatTimeAgo(s.StartedAt)}
               </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="card col">
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h3 className="card-title">
+            <Users size={16} color="var(--cyan-main)" />
+            用户流量与观看榜
+          </h3>
+          <BarChart3 size={15} color="var(--ink-muted)" />
+        </div>
+        <div className="segmented">
+          {USER_SORTS.map((s) => (
+            <button
+              key={s.key}
+              type="button"
+              className={userSort === s.key ? 'active' : ''}
+              onClick={() => setUserSort(s.key)}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+        {userRows.length === 0 && (overview?.TopUsers ?? []).length === 0 ? (
+          <div className="muted">暂无用户统计数据</div>
+        ) : userRows.length > 0 ? (
+          userRows.map((u, idx) => (
+            <div
+              key={u.UserId || idx}
+              className="list-item row-between"
+              style={{ cursor: 'pointer' }}
+              onClick={() =>
+                u.UserId &&
+                void openDetail(
+                  `${u.Name || '用户'} 流量与播放详情`,
+                  `/Ferrofin/Playback/Users/${encodeURIComponent(u.UserId)}`
+                )
+              }
+            >
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="row" style={{ gap: 6 }}>
+                  <strong>{u.Name || '用户'}</strong>
+                  {u.LiveNow ? <span className="chip success">在线 {u.LiveNow}</span> : null}
+                </div>
+                <div className="muted">
+                  {u.Plays ?? 0} 次播放 · 完播 {u.CompletedPlays ?? 0} ·{' '}
+                  {formatDurationSeconds((u.WatchedMs ?? 0) / 1000)}
+                </div>
+                {(u.MediaBytesSent ?? 0) > 0 && (
+                  <div className="muted">媒体流 {formatBytes(u.MediaBytesSent ?? 0)}</div>
+                )}
+              </div>
+              <span className={`chip ${isHighTraffic(u.BytesSent) ? 'danger' : 'cyan'}`}>
+                {formatBytes(u.BytesSent ?? 0)}
+              </span>
+            </div>
+          ))
+        ) : (
+          (overview?.TopUsers ?? []).map((u, idx) => (
+            <div key={u.UserId || idx} className="list-item row-between">
+              <strong>{u.Name || '用户'}</strong>
+              <span className="chip cyan">
+                {u.Plays ?? 0} 次 · {formatDurationSeconds((u.WatchedMs ?? 0) / 1000)}
+              </span>
             </div>
           ))
         )}
@@ -172,52 +300,6 @@ export function StatsPage() {
                 </div>
               </div>
               <span className="chip pink">{it.Plays ?? 0} 次</span>
-            </div>
-          ))
-        )}
-      </div>
-
-      <div className="card col">
-        <div className="card-header" style={{ marginBottom: 0 }}>
-          <h3 className="card-title">
-            <Users size={16} color="var(--cyan-main)" />
-            用户观看统计
-          </h3>
-          <BarChart3 size={15} color="var(--ink-muted)" />
-        </div>
-        {userRows.length === 0 && (overview?.TopUsers ?? []).length === 0 ? (
-          <div className="muted">暂无用户观看数据</div>
-        ) : userRows.length > 0 ? (
-          userRows.map((u, idx) => (
-            <div
-              key={u.UserId || idx}
-              className="list-item row-between"
-              style={{ cursor: 'pointer' }}
-              onClick={() =>
-                u.UserId &&
-                void openDetail(
-                  `${u.Name || '用户'} 播放详情`,
-                  `/Ferrofin/Playback/Users/${encodeURIComponent(u.UserId)}`
-                )
-              }
-            >
-              <div>
-                <strong>{u.Name || '用户'}</strong>
-                <div className="muted">
-                  {u.Plays ?? 0} 次播放 · 完播 {u.CompletedPlays ?? 0} ·{' '}
-                  {formatDurationSeconds((u.WatchedMs ?? 0) / 1000)}
-                </div>
-              </div>
-              {u.LiveNow ? <span className="chip success">在线 {u.LiveNow}</span> : null}
-            </div>
-          ))
-        ) : (
-          (overview?.TopUsers ?? []).map((u, idx) => (
-            <div key={u.UserId || idx} className="list-item row-between">
-              <strong>{u.Name || '用户'}</strong>
-              <span className="chip cyan">
-                {u.Plays ?? 0} 次 · {formatDurationSeconds((u.WatchedMs ?? 0) / 1000)}
-              </span>
             </div>
           ))
         )}

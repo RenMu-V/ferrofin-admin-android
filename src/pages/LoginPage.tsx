@@ -109,7 +109,7 @@ export function LoginPage({
             </span>
             <div>
               <h1 style={{ margin: 0, fontSize: 20 }}>Ferrofin 移动管理</h1>
-              <div className="muted">Rust 原生客户端 v0.1.3 · API Key 管理员直连</div>
+              <div className="muted">Rust 原生客户端 v0.1.4 · API Key 管理员直连</div>
             </div>
           </div>
           <div className="row">

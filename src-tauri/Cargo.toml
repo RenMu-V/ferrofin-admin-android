@@ -1,6 +1,6 @@
 [package]
 name = "ferrofin-admin"
-version = "0.1.3"
+version = "0.1.4"
 description = "Ferrofin Android Admin App (Tauri v2 + Rust)"
 authors = ["RenMu-V"]
 edition = "2021"

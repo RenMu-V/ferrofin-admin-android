@@ -244,6 +244,14 @@ export interface PlaybackTopUserDto {
   WatchedMs?: number;
 }
 
+export interface PlaybackTopTrafficUserDto {
+  UserId?: string;
+  Name?: string;
+  BytesSent?: number;
+  MediaBytesSent?: number;
+  RequestCount?: number;
+}
+
 export interface PlaybackLiveSessionDto {
   UserId?: string;
   UserName?: string;
@@ -267,6 +275,10 @@ export interface PlaybackUserRowDto {
   AvgWatchedMs?: number;
   CompletedPlays?: number;
   LiveNow?: number;
+  LastPlayedAt?: string;
+  BytesSent?: number;
+  MediaBytesSent?: number;
+  RequestCount?: number;
 }
 
 export interface PlaybackOverviewDto {
@@ -278,4 +290,7 @@ export interface PlaybackOverviewDto {
   ActiveUsers?: number;
   TopItems?: PlaybackTopItemDto[];
   TopUsers?: PlaybackTopUserDto[];
+  TotalBytesSent?: number;
+  MediaBytesSent?: number;
+  TopTrafficUsers?: PlaybackTopTrafficUserDto[];
 }
