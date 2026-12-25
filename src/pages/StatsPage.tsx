@@ -4,6 +4,7 @@ import { ferrofinApi, formatError } from '../api/client';
 import { formatBytes, formatDurationSeconds, formatTimeAgo } from '../api/format';
 import { CLIENT_PLATFORMS } from '../components/ClientAccessCard';
 import { ClientStatsPanel } from '../components/ClientStatsPanel';
+import { RequestStatsPanel } from '../components/RequestStatsPanel';
 import type {
   PlaybackLiveSessionDto,
   PlaybackOverviewDto,
@@ -28,8 +29,9 @@ const USER_SORTS: Array<{ key: UserSortKey; label: string }> = [
 const HIGH_DAILY_TRAFFIC_BYTES = 30 * 1024 * 1024 * 1024;
 
 export function StatsPage() {
-  const [tab, setTab] = useState<'playback' | 'clients'>('playback');
+  const [tab, setTab] = useState<'playback' | 'clients' | 'requests'>('playback');
   const [clientRefresh, setClientRefresh] = useState(0);
+  const [requestRefresh, setRequestRefresh] = useState(0);
   const [rangeDays, setRangeDays] = useState(7);
   const [userSort, setUserSort] = useState<UserSortKey>('BytesDesc');
   const [overview, setOverview] = useState<PlaybackOverviewDto | null>(null);
@@ -88,10 +90,11 @@ export function StatsPage() {
       <div className="row-between">
         <div>
           <h2 style={{ margin: 0, fontSize: 17 }}>播放与流量统计</h2>
-          <div className="muted">实时在播、出站流量排查与观看排行</div>
+          <div className="muted">实时在播、流量统计、请求频率与观看排行</div>
         </div>
         <button className="btn btn-sm" type="button" onClick={() => {
           if (tab === 'clients') setClientRefresh((value) => value + 1);
+          else if (tab === 'requests') setRequestRefresh((value) => value + 1);
           else void loadAll();
         }} disabled={tab === 'playback' && loading}>
           <RefreshCw size={14} className={tab === 'playback' && loading ? 'spin' : ''} />
@@ -102,6 +105,7 @@ export function StatsPage() {
       <div className="segmented">
         <button type="button" className={tab === 'playback' ? 'active' : ''} onClick={() => setTab('playback')}>播放统计</button>
         <button type="button" className={tab === 'clients' ? 'active' : ''} onClick={() => setTab('clients')}>客户端分布</button>
+        <button type="button" className={tab === 'requests' ? 'active' : ''} onClick={() => setTab('requests')}>请求频率</button>
       </div>
 
       <div className="segmented">
@@ -117,7 +121,11 @@ export function StatsPage() {
         ))}
       </div>
 
-      {tab === 'clients' ? <ClientStatsPanel rangeDays={rangeDays} refresh={clientRefresh} /> : (
+      {tab === 'clients' ? (
+        <ClientStatsPanel rangeDays={rangeDays} refresh={clientRefresh} />
+      ) : tab === 'requests' ? (
+        <RequestStatsPanel rangeDays={rangeDays} refresh={requestRefresh} />
+      ) : (
         <>
       {error && <div className="banner error">{error}</div>}
 
@@ -153,7 +161,7 @@ export function StatsPage() {
         <div className="card-header" style={{ marginBottom: 0 }}>
           <h3 className="card-title">
             <Activity size={16} color="var(--pink-main)" />
-            流量消耗 Top 5（异常排查）
+            流量消耗 Top 5
           </h3>
         </div>
         {(overview?.TopTrafficUsers ?? []).length === 0 ? (

@@ -350,3 +350,90 @@ export interface PlaybackOverviewDto {
   MediaBytesSent?: number;
   TopTrafficUsers?: PlaybackTopTrafficUserDto[];
 }
+
+export type RequestCategory =
+  | 'login'
+  | 'library'
+  | 'item_detail'
+  | 'playback'
+  | 'images'
+  | 'other';
+
+export type ActionTraceKind = 'login' | 'library' | 'playback';
+
+export interface RequestCategoryCountsDto {
+  Login: number;
+  Library: number;
+  ItemDetail: number;
+  Playback: number;
+  Images: number;
+  Other: number;
+}
+
+export interface RequestCategorySummaryDto {
+  Category: RequestCategory;
+  Requests: number;
+  Errors: number;
+  Share: number;
+  BytesSent: number;
+}
+
+export interface ClientRequestFrequencyDto {
+  ClientApp: string;
+  Platforms: ClientPlatform[];
+  TotalRequests: number;
+  ErrorRequests: number;
+  PeakRpm: number;
+  Plays: number;
+  AvgRequestsPerPlay: number;
+  Categories: RequestCategoryCountsDto;
+  BytesSent: number;
+  LastSeenAt?: string;
+}
+
+export interface RequestEndpointSummaryDto {
+  Category: RequestCategory;
+  Endpoint: string;
+  RequestCount: number;
+  ErrorCount: number;
+  Share: number;
+  BytesSent: number;
+  TopClientApp: string;
+}
+
+export interface TraceEndpointCountDto {
+  Category: RequestCategory;
+  Endpoint: string;
+  Count: number;
+  Errors: number;
+}
+
+export interface ActionRequestTraceDto {
+  Kind: ActionTraceKind;
+  UserId?: string;
+  UserName: string;
+  ClientApp: string;
+  Platform: ClientPlatform;
+  Device: string;
+  TargetId?: string;
+  TargetName: string;
+  StartedAt: string;
+  LastAt: string;
+  DurationMs: number;
+  TotalRequests: number;
+  ErrorRequests: number;
+  BytesSent: number;
+  Endpoints: TraceEndpointCountDto[];
+}
+
+export interface RequestFrequencyDto {
+  TotalRequests: number;
+  ErrorRequests: number;
+  PeakRpm: number;
+  Plays: number;
+  AvgRequestsPerPlay: number;
+  Categories: RequestCategorySummaryDto[];
+  Clients: ClientRequestFrequencyDto[];
+  TopEndpoints: RequestEndpointSummaryDto[];
+  RecentTraces: ActionRequestTraceDto[];
+}
