@@ -253,6 +253,8 @@ export interface PlaybackTopTrafficUserDto {
 }
 
 export interface PlaybackLiveSessionDto {
+  Platform?: ClientPlatform;
+  ClientApp?: string;
   UserId?: string;
   UserName?: string;
   ItemId?: string;
@@ -264,6 +266,60 @@ export interface PlaybackLiveSessionDto {
   Client?: string;
   DeviceId?: string;
   StartedAt?: string;
+}
+
+export type ClientPlatform = 'pc' | 'ios' | 'android' | 'tv' | 'web' | 'other';
+export type ClientAccessMode = 'disabled' | 'blacklist' | 'whitelist';
+export type ClientRuleKind = 'app' | 'platform' | 'keyword';
+export type ClientAccessDecision = 'allowed' | 'blocked' | 'mixed';
+
+export interface ClientAccessRule {
+  Kind: ClientRuleKind;
+  Value: string;
+}
+
+export interface ClientAccessSettings {
+  Mode: ClientAccessMode;
+  AllowWebLogin: boolean;
+  AllowUnknown: boolean;
+  Blacklist: ClientAccessRule[];
+  Whitelist: ClientAccessRule[];
+}
+
+export interface ClientMetricsDto {
+  Plays: number;
+  WatchedMs: number;
+  BytesSent: number;
+  MediaBytesSent: number;
+  RequestCount: number;
+  LastSeenAt?: string;
+}
+
+export interface ClientSummaryDto {
+  Name: string;
+  Platforms: ClientPlatform[];
+  ActiveUsers: number;
+  TrafficShare: number;
+  PlayShare: number;
+  Metrics: ClientMetricsDto;
+  Access: ClientAccessDecision;
+}
+
+export interface ClientDistributionDto {
+  Platforms: ClientSummaryDto[];
+  Apps: ClientSummaryDto[];
+}
+
+export interface ClientDetailDto {
+  Summary: ClientSummaryDto;
+  Users: { UserId: string; Name: string; Metrics: ClientMetricsDto }[];
+  Variants: {
+    Platform: ClientPlatform;
+    RawClient: string;
+    Device: string;
+    UserAgent: string;
+    Access: ClientAccessDecision;
+  }[];
 }
 
 export interface PlaybackUserRowDto {

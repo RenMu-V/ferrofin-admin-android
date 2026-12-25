@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Activity, BarChart3, Film, Radio, RefreshCw, Users, X } from 'lucide-react';
 import { ferrofinApi, formatError } from '../api/client';
 import { formatBytes, formatDurationSeconds, formatTimeAgo } from '../api/format';
+import { CLIENT_PLATFORMS } from '../components/ClientAccessCard';
+import { ClientStatsPanel } from '../components/ClientStatsPanel';
 import type {
   PlaybackLiveSessionDto,
   PlaybackOverviewDto,
@@ -26,6 +28,8 @@ const USER_SORTS: Array<{ key: UserSortKey; label: string }> = [
 const HIGH_DAILY_TRAFFIC_BYTES = 30 * 1024 * 1024 * 1024;
 
 export function StatsPage() {
+  const [tab, setTab] = useState<'playback' | 'clients'>('playback');
+  const [clientRefresh, setClientRefresh] = useState(0);
   const [rangeDays, setRangeDays] = useState(7);
   const [userSort, setUserSort] = useState<UserSortKey>('BytesDesc');
   const [overview, setOverview] = useState<PlaybackOverviewDto | null>(null);
@@ -62,8 +66,8 @@ export function StatsPage() {
   }, [rangeDays, userSort]);
 
   useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+    if (tab === 'playback') void loadAll();
+  }, [loadAll, tab]);
 
   const openDetail = async (title: string, path: string) => {
     try {
@@ -86,10 +90,18 @@ export function StatsPage() {
           <h2 style={{ margin: 0, fontSize: 17 }}>播放与流量统计</h2>
           <div className="muted">实时在播、出站流量排查与观看排行</div>
         </div>
-        <button className="btn btn-sm" type="button" onClick={() => void loadAll()} disabled={loading}>
-          <RefreshCw size={14} className={loading ? 'spin' : ''} />
+        <button className="btn btn-sm" type="button" onClick={() => {
+          if (tab === 'clients') setClientRefresh((value) => value + 1);
+          else void loadAll();
+        }} disabled={tab === 'playback' && loading}>
+          <RefreshCw size={14} className={tab === 'playback' && loading ? 'spin' : ''} />
           刷新
         </button>
+      </div>
+
+      <div className="segmented">
+        <button type="button" className={tab === 'playback' ? 'active' : ''} onClick={() => setTab('playback')}>播放统计</button>
+        <button type="button" className={tab === 'clients' ? 'active' : ''} onClick={() => setTab('clients')}>客户端分布</button>
       </div>
 
       <div className="segmented">
@@ -105,6 +117,8 @@ export function StatsPage() {
         ))}
       </div>
 
+      {tab === 'clients' ? <ClientStatsPanel rangeDays={rangeDays} refresh={clientRefresh} /> : (
+        <>
       {error && <div className="banner error">{error}</div>}
 
       <div className="kpi-grid">
@@ -194,7 +208,8 @@ export function StatsPage() {
                 </span>
               </div>
               <div className="muted">
-                {s.UserName || '用户'} · {s.Client || '客户端'} · {s.PlayMethod || 'DirectPlay'} ·{' '}
+                {s.UserName || '用户'} · {s.ClientApp || s.Client || '客户端'}
+                {s.Platform && ` · ${CLIENT_PLATFORMS[s.Platform]}`} · {s.PlayMethod || 'DirectPlay'} ·{' '}
                 {formatTimeAgo(s.StartedAt)}
               </div>
             </div>
@@ -305,6 +320,8 @@ export function StatsPage() {
         )}
       </div>
 
+        </>
+      )}
       {detail && (
         <div className="modal-backdrop" onClick={() => setDetail(null)}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>

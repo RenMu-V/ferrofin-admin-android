@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Globe, Palette, RefreshCw, Save, Server, ShieldCheck } from 'lucide-react';
+import { Globe, Palette, RefreshCw, Save, Server } from 'lucide-react';
 import { ferrofinApi, formatError } from '../api/client';
 import type {
   ApiKeyInfoDto,
@@ -10,6 +10,7 @@ import type {
   ThemeMode,
 } from '../api/types';
 import { KeysBackupsPanel, PluginsPanel, TasksPanel } from '../components/SystemSections';
+import { ClientAccessCard, useClientAccess } from '../components/ClientAccessCard';
 
 interface SystemPageProps {
   theme: ThemeMode;
@@ -38,8 +39,7 @@ export function SystemPage({
   onNotify,
 }: SystemPageProps) {
   const [section, setSection] = useState<SysSection>('access');
-  const [allowWebLogin, setAllowWebLogin] = useState<boolean | null>(null);
-  const [savingAccess, setSavingAccess] = useState(false);
+  const access = useClientAccess();
 
   const [tasks, setTasks] = useState<ScheduledTaskDto[]>([]);
   const [plugins, setPlugins] = useState<PluginInfoDto[]>([]);
@@ -75,17 +75,13 @@ export function SystemPage({
     setLoading(true);
     setError(null);
     try {
-      const [webAcc, taskList, plugList, repoList, keyResp, bakList] = await Promise.all([
-        ferrofinApi.get<{ AllowWebLogin?: boolean }>('/Ferrofin/WebAccess').catch(() => null),
+      const [taskList, plugList, repoList, keyResp, bakList] = await Promise.all([
         ferrofinApi.get<ScheduledTaskDto[]>('/ScheduledTasks').catch(() => []),
         ferrofinApi.get<PluginInfoDto[]>('/Plugins').catch(() => []),
         ferrofinApi.get<RepositoryInfoDto[]>('/Repositories').catch(() => []),
         ferrofinApi.get<{ Items?: ApiKeyInfoDto[] }>('/Auth/Keys').catch(() => ({ Items: [] })),
         ferrofinApi.get<BackupManifestDto[]>('/Backup').catch(() => []),
       ]);
-      if (webAcc && typeof webAcc.AllowWebLogin === 'boolean') {
-        setAllowWebLogin(webAcc.AllowWebLogin);
-      }
       setTasks(Array.isArray(taskList) ? taskList : []);
       setPlugins(Array.isArray(plugList) ? plugList : []);
       setRepos(Array.isArray(repoList) ? repoList : []);
@@ -108,21 +104,6 @@ export function SystemPage({
     }
   }, [section, selectedCfgKey, customCfgKey, loadConfigKey]);
 
-  const handleToggleWebLogin = async (next: boolean) => {
-    setSavingAccess(true);
-    try {
-      const res = await ferrofinApi.post<{ AllowWebLogin: boolean }>('/Ferrofin/WebAccess', {
-        AllowWebLogin: next,
-      });
-      setAllowWebLogin(Boolean(res.AllowWebLogin));
-      onNotify(res.AllowWebLogin ? '已允许普通用户登录网页端' : '已禁止普通用户登录网页端（仅允许客户端）');
-    } catch (err) {
-      onNotify(`保存失败：${formatError(err)}`);
-    } finally {
-      setSavingAccess(false);
-    }
-  };
-
   const handleSaveConfig = async () => {
     setSavingCfg(true);
     try {
@@ -144,7 +125,10 @@ export function SystemPage({
           <h2 style={{ margin: 0, fontSize: 17 }}>系统与扩展</h2>
           <div className="muted">安全策略、配置、任务、插件与备份</div>
         </div>
-        <button className="btn btn-sm" type="button" onClick={() => void loadAll()} disabled={loading}>
+        <button className="btn btn-sm" type="button" onClick={() => {
+          void loadAll();
+          if (section === 'access') void access.load();
+        }} disabled={loading || (section === 'access' && access.busy)}>
           <RefreshCw size={14} className={loading ? 'spin' : ''} />
           刷新
         </button>
@@ -175,37 +159,7 @@ export function SystemPage({
 
       {section === 'access' && (
         <div className="col">
-          <div className="card col">
-            <div className="card-header" style={{ marginBottom: 0 }}>
-              <h3 className="card-title">
-                <ShieldCheck size={16} color="var(--cyan-main)" />
-                网页端登录控制
-              </h3>
-              {allowWebLogin !== null && (
-                <span className={`chip ${allowWebLogin ? 'cyan' : 'pink'}`}>
-                  {allowWebLogin ? '允许网页登录' : '仅允许客户端'}
-                </span>
-              )}
-            </div>
-            <div className="switch-row">
-              <div>
-                <strong>允许普通用户登录网页端</strong>
-                <div className="muted">
-                  关闭后普通用户仅能通过 Yamby、Infuse、VidHub、SenPlayer 等客户端观看，管理员与本
-                  App 不受影响。
-                </div>
-              </div>
-              <label className="switch">
-                <input
-                  type="checkbox"
-                  checked={allowWebLogin ?? true}
-                  disabled={allowWebLogin === null || savingAccess}
-                  onChange={(e) => void handleToggleWebLogin(e.target.checked)}
-                />
-                <span className="switch-track" />
-              </label>
-            </div>
-          </div>
+          <ClientAccessCard access={access} onSaved={() => onNotify('访问设置已生效')} />
 
           <div className="card col">
             <div className="card-header" style={{ marginBottom: 0 }}>
