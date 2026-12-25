@@ -1,0 +1,26 @@
+[package]
+name = "ferrofin-admin"
+version = "0.1.1"
+description = "Ferrofin Android Admin App (Tauri v2 + Rust)"
+authors = ["RenMu-V"]
+edition = "2021"
+
+[lib]
+name = "ferrofin_admin_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "charset", "http2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tokio = { version = "1", features = ["sync", "time"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"

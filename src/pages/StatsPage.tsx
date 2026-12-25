@@ -1,0 +1,243 @@
+import { useCallback, useEffect, useState } from 'react';
+import { BarChart3, Film, Radio, RefreshCw, Users, X } from 'lucide-react';
+import { ferrofinApi, formatError } from '../api/client';
+import { formatDurationSeconds, formatTimeAgo } from '../api/format';
+import type {
+  PlaybackLiveSessionDto,
+  PlaybackOverviewDto,
+  PlaybackUserRowDto,
+} from '../api/types';
+
+const RANGES = [
+  { days: 1, label: '24 小时' },
+  { days: 7, label: '近 7 天' },
+  { days: 30, label: '近 30 天' },
+  { days: 90, label: '近 90 天' },
+];
+
+export function StatsPage() {
+  const [rangeDays, setRangeDays] = useState(7);
+  const [overview, setOverview] = useState<PlaybackOverviewDto | null>(null);
+  const [live, setLive] = useState<PlaybackLiveSessionDto[]>([]);
+  const [userRows, setUserRows] = useState<PlaybackUserRowDto[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [detail, setDetail] = useState<{ title: string; json: string } | null>(null);
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [ov, lv, us] = await Promise.all([
+        ferrofinApi.get<PlaybackOverviewDto>('/Ferrofin/Playback/Overview', {
+          query: { RangeDays: rangeDays },
+        }),
+        ferrofinApi.get<PlaybackLiveSessionDto[]>('/Ferrofin/Playback/Live').catch(() => []),
+        ferrofinApi
+          .get<{ Items?: PlaybackUserRowDto[] } | PlaybackUserRowDto[]>('/Ferrofin/Playback/Users', {
+            query: { RangeDays: rangeDays, Limit: 30 },
+          })
+          .catch(() => []),
+      ]);
+      setOverview(ov);
+      setLive(Array.isArray(lv) ? lv : []);
+      const parsedUsers = Array.isArray(us) ? us : us?.Items ?? [];
+      setUserRows(parsedUsers);
+    } catch (err) {
+      setError(formatError(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [rangeDays]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const openDetail = async (title: string, path: string) => {
+    try {
+      const data = await ferrofinApi.get<unknown>(path, { query: { RangeDays: rangeDays } });
+      setDetail({ title, json: JSON.stringify(data, null, 2) });
+    } catch (err) {
+      setDetail({ title, json: `加载详情失败：${formatError(err)}` });
+    }
+  };
+
+  return (
+    <>
+      <div className="row-between">
+        <div>
+          <h2 style={{ margin: 0, fontSize: 17 }}>播放统计</h2>
+          <div className="muted">实时流、观看时长与热门排行</div>
+        </div>
+        <button className="btn btn-sm" type="button" onClick={() => void loadAll()} disabled={loading}>
+          <RefreshCw size={14} className={loading ? 'spin' : ''} />
+          刷新
+        </button>
+      </div>
+
+      <div className="segmented">
+        {RANGES.map((r) => (
+          <button
+            key={r.days}
+            type="button"
+            className={rangeDays === r.days ? 'active' : ''}
+            onClick={() => setRangeDays(r.days)}
+          >
+            {r.label}
+          </button>
+        ))}
+      </div>
+
+      {error && <div className="banner error">{error}</div>}
+
+      <div className="kpi-grid">
+        <div className="kpi-box">
+          <div className="kpi-label">实时播放会话</div>
+          <div className="kpi-value cyan">{overview?.LiveSessions ?? live.length}</div>
+        </div>
+        <div className="kpi-box">
+          <div className="kpi-label">累计播放次数</div>
+          <div className="kpi-value pink">{overview?.Plays ?? 0}</div>
+        </div>
+        <div className="kpi-box">
+          <div className="kpi-label">总观看时长</div>
+          <div className="kpi-value" style={{ fontSize: 16 }}>
+            {formatDurationSeconds((overview?.WatchedMs ?? 0) / 1000)}
+          </div>
+        </div>
+        <div className="kpi-box">
+          <div className="kpi-label">活跃观影用户</div>
+          <div className="kpi-value">{overview?.ActiveUsers ?? 0}</div>
+        </div>
+      </div>
+
+      <div className="card col">
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h3 className="card-title">
+            <Radio size={16} color="var(--cyan-main)" />
+            当前实时播放
+          </h3>
+          <span className="chip cyan">{live.length} 路</span>
+        </div>
+        {live.length === 0 ? (
+          <div className="muted">当前无正在播放的会话</div>
+        ) : (
+          live.map((s, idx) => (
+            <div key={`${s.UserId}-${s.ItemId}-${idx}`} className="list-item col" style={{ gap: 4 }}>
+              <div className="row-between">
+                <strong>{s.ItemName || '未知影片'}</strong>
+                <span className={`chip ${s.IsPaused ? 'warn' : 'success'}`}>
+                  {s.IsPaused ? '已暂停' : '播放中'}
+                </span>
+              </div>
+              <div className="muted">
+                {s.UserName || '用户'} · {s.Client || '客户端'} · {s.PlayMethod || 'DirectPlay'} ·{' '}
+                {formatTimeAgo(s.StartedAt)}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="card col">
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h3 className="card-title">
+            <Film size={16} color="var(--pink-main)" />
+            热门影片排行
+          </h3>
+        </div>
+        {(overview?.TopItems ?? []).length === 0 ? (
+          <div className="muted">该时间窗口内暂无播放记录</div>
+        ) : (
+          (overview?.TopItems ?? []).map((it, idx) => (
+            <div
+              key={it.ItemId || idx}
+              className="list-item row-between"
+              style={{ cursor: 'pointer' }}
+              onClick={() =>
+                it.ItemId &&
+                void openDetail(
+                  it.Name || '影片详情',
+                  `/Ferrofin/Playback/Items/${encodeURIComponent(it.ItemId)}`
+                )
+              }
+            >
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <strong>
+                  #{idx + 1} {it.Name || '未命名'}
+                </strong>
+                <div className="muted">
+                  累计观看 {formatDurationSeconds((it.WatchedMs ?? 0) / 1000)}
+                </div>
+              </div>
+              <span className="chip pink">{it.Plays ?? 0} 次</span>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="card col">
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h3 className="card-title">
+            <Users size={16} color="var(--cyan-main)" />
+            用户观看统计
+          </h3>
+          <BarChart3 size={15} color="var(--ink-muted)" />
+        </div>
+        {userRows.length === 0 && (overview?.TopUsers ?? []).length === 0 ? (
+          <div className="muted">暂无用户观看数据</div>
+        ) : userRows.length > 0 ? (
+          userRows.map((u, idx) => (
+            <div
+              key={u.UserId || idx}
+              className="list-item row-between"
+              style={{ cursor: 'pointer' }}
+              onClick={() =>
+                u.UserId &&
+                void openDetail(
+                  `${u.Name || '用户'} 播放详情`,
+                  `/Ferrofin/Playback/Users/${encodeURIComponent(u.UserId)}`
+                )
+              }
+            >
+              <div>
+                <strong>{u.Name || '用户'}</strong>
+                <div className="muted">
+                  {u.Plays ?? 0} 次播放 · 完播 {u.CompletedPlays ?? 0} ·{' '}
+                  {formatDurationSeconds((u.WatchedMs ?? 0) / 1000)}
+                </div>
+              </div>
+              {u.LiveNow ? <span className="chip success">在线 {u.LiveNow}</span> : null}
+            </div>
+          ))
+        ) : (
+          (overview?.TopUsers ?? []).map((u, idx) => (
+            <div key={u.UserId || idx} className="list-item row-between">
+              <strong>{u.Name || '用户'}</strong>
+              <span className="chip cyan">
+                {u.Plays ?? 0} 次 · {formatDurationSeconds((u.WatchedMs ?? 0) / 1000)}
+              </span>
+            </div>
+          ))
+        )}
+      </div>
+
+      {detail && (
+        <div className="modal-backdrop" onClick={() => setDetail(null)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <strong>{detail.title}</strong>
+              <button className="btn btn-icon" type="button" onClick={() => setDetail(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <pre className="log-pre">{detail.json}</pre>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

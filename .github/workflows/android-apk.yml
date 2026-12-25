@@ -1,0 +1,152 @@
+name: Android APK CI & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Install Tauri Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Frontend test and build
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Rust fmt, clippy, and unit tests
+        run: |
+          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml
+
+  build-android-apk:
+    needs: test-and-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: android-aarch64
+      - name: Configure preinstalled Android SDK & NDK
+        run: |
+          set -euo pipefail
+          ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(ls -1 "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-$(ls -1d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)}"
+          if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; then
+            "$SDKMANAGER" "ndk;27.2.12479018"
+            NDK_DIR="$ANDROID_HOME/ndk/27.2.12479018"
+          fi
+          BT_DIR=$(ls -1d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$BT_DIR" ] || [ ! -d "$BT_DIR" ]; then
+            "$SDKMANAGER" "build-tools;35.0.0" "platforms;android-35"
+            BT_DIR="$ANDROID_HOME/build-tools/35.0.0"
+          fi
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "$BT_DIR" >> "$GITHUB_PATH"
+          echo "Using NDK_HOME=$NDK_DIR, BUILD_TOOLS=$BT_DIR"
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Initialize Tauri Android project
+        run: |
+          npx tauri android init --ci
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("src-tauri/gen/android/app/src/main/AndroidManifest.xml")
+          txt = manifest.read_text()
+          if "usesCleartextTraffic" not in txt:
+              txt = txt.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+              manifest.write_text(txt)
+          PY
+      - name: Build arm64 Android APK
+        run: npx tauri android build --apk --target aarch64
+      - name: Align and sign release APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist-apk
+          RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*release*.apk' | head -n 1)
+          test -n "$RAW_APK"
+          echo "Found APK: $RAW_APK"
+          KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$KEYSTORE_PATH"
+          else
+            KEYSTORE_PASS="ferrofin-ephemeral-keystore"
+            KEY_PASS="ferrofin-ephemeral-keystore"
+            KEY_ALIAS="ferrofin"
+            keytool -genkeypair -v -keystore "$KEYSTORE_PATH" -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 3650 -alias "$KEY_ALIAS" \
+              -storepass "$KEYSTORE_PASS" -keypass "$KEY_PASS" \
+              -dname "CN=Ferrofin Admin, O=Ferrofin, C=CN"
+          fi
+          zipalign -f -p 4 "$RAW_APK" "$RUNNER_TEMP/aligned.apk"
+          apksigner sign \
+            --ks "$KEYSTORE_PATH" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "env:KEYSTORE_PASS" \
+            --key-pass "env:KEY_PASS" \
+            --out "dist-apk/ferrofin-admin-arm64.apk" \
+            "$RUNNER_TEMP/aligned.apk"
+          apksigner verify --verbose "dist-apk/ferrofin-admin-arm64.apk"
+          sha256sum "dist-apk/ferrofin-admin-arm64.apk" > "dist-apk/SHA256SUMS.txt"
+          ls -lh dist-apk/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ferrofin-admin-android-apk
+          path: dist-apk/*
+          retention-days: 30
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist-apk/ferrofin-admin-arm64.apk dist-apk/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" dist-apk/ferrofin-admin-arm64.apk dist-apk/SHA256SUMS.txt \
+              --title "Ferrofin Admin Android $TAG" \
+              --notes "Ferrofin Android 管理员客户端（Rust / Tauri v2 · arm64-v8a 签名版 APK）。打开后填写服务端地址与管理员 API Key 即可登录管理全部后台功能。"
+          fi

@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capability for Ferrofin Admin mobile and desktop windows",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}
