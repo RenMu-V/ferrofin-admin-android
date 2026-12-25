@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  base64ToUint8Array,
   composeServerUrl,
   formatError,
   serializeQuery,
@@ -42,5 +43,10 @@ describe('api client helpers', () => {
       protocol: 'https',
       host: 'media.example.com/web',
     });
+  });
+
+  it('decodes base64 payloads into raw bytes and strips whitespace', () => {
+    const bytes = base64ToUint8Array('SGVs\nbG8=');
+    expect(Array.from(bytes)).toEqual([72, 101, 108, 108, 111]);
   });
 });

@@ -67,6 +67,22 @@ export function toDataUri(mimeType: string, dataBase64: string): string {
   return `data:${mimeType || 'image/jpeg'};base64,${dataBase64}`;
 }
 
+export function base64ToUint8Array(dataBase64: string): Uint8Array {
+  const clean = dataBase64.replace(/\s+/g, '');
+  const binary = atob(clean);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export function base64ToBlobUrl(mimeType: string, dataBase64: string): string {
+  const bytes = base64ToUint8Array(dataBase64);
+  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: mimeType || 'image/jpeg' });
+  return URL.createObjectURL(blob);
+}
+
 async function rawRequest<T>(
   method: string,
   path: string,

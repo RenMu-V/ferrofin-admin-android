@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, RefreshCw, Shuffle, Sparkles, X } from 'lucide-react';
-import { ferrofinApi, formatError, toDataUri } from '../api/client';
+import { base64ToBlobUrl, ferrofinApi, formatError, toDataUri } from '../api/client';
 import { computeShuffleExcludes, formatBytes } from '../api/format';
 import type {
   CoverCatalogDto,
@@ -52,9 +52,14 @@ export function CoverGeneratorSheet({
   const [cfg, setCfg] = useState<CoverGenerateRequestDto>(DEFAULT_CFG);
   const [rendering, setRendering] = useState<'preview' | 'generate' | null>(null);
   const [result, setResult] = useState<CoverGenerateResultDto | null>(null);
+  const [previewSrc, setPreviewSrc] = useState<string | null>(null);
+  const [previewMode, setPreviewMode] = useState<'blob' | 'data'>('blob');
+  const [imgError, setImgError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const seenIdsRef = useRef<string[]>([]);
+  const wasOpenRef = useRef(false);
+  const modalBodyRef = useRef<HTMLDivElement | null>(null);
 
   const activeLib = useMemo(
     () => libraries.find((l) => l.id === libId) || libraries[0],
@@ -66,14 +71,44 @@ export function CoverGeneratorSheet({
     [catalog, cfg.StyleIndex]
   );
 
+  // Only initialize target library on open transition so background list refreshes never wipe preview.
   useEffect(() => {
-    if (!open) return;
-    setLibId(initialLibraryId || libraries[0]?.id || '');
-    setResult(null);
-    setError(null);
-    setNotice(null);
-    seenIdsRef.current = [];
+    if (open && !wasOpenRef.current) {
+      setLibId(initialLibraryId || libraries[0]?.id || '');
+      setResult(null);
+      setPreviewSrc(null);
+      setImgError(null);
+      setError(null);
+      setNotice(null);
+      seenIdsRef.current = [];
+    }
+    wasOpenRef.current = open;
   }, [open, initialLibraryId, libraries]);
+
+  // Decode Base64 result into a native Blob URL (with automatic fallback to data: URI).
+  useEffect(() => {
+    if (!result?.DataBase64) {
+      setPreviewSrc(null);
+      setImgError(null);
+      return;
+    }
+    setImgError(null);
+    if (previewMode === 'blob') {
+      try {
+        const blobUrl = base64ToBlobUrl(result.MimeType, result.DataBase64);
+        setPreviewSrc(blobUrl);
+        return () => {
+          URL.revokeObjectURL(blobUrl);
+        };
+      } catch {
+        setPreviewMode('data');
+        setPreviewSrc(toDataUri(result.MimeType, result.DataBase64));
+        return undefined;
+      }
+    }
+    setPreviewSrc(toDataUri(result.MimeType, result.DataBase64));
+    return undefined;
+  }, [result, previewMode]);
 
   useEffect(() => {
     if (!open || catalog) return;
@@ -170,8 +205,11 @@ export function CoverGeneratorSheet({
         if (data.SampledItemIds && data.SampledItemIds.length > 0) {
           seenIdsRef.current = Array.from(new Set([...seenIdsRef.current, ...data.SampledItemIds]));
         }
+        setPreviewMode('blob');
+        setImgError(null);
         setResult(data);
         setCfg((prev) => ({ ...prev, Seed: data.Seed }));
+        modalBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
         if (action === 'generate' && data.Applied) {
           setNotice(
             `已应用「${data.StyleName}」${data.Animated ? '动态' : '静态'}封面（${data.MimeType
@@ -191,8 +229,6 @@ export function CoverGeneratorSheet({
 
   if (!open) return null;
 
-  const previewUrl = result ? toDataUri(result.MimeType, result.DataBase64) : null;
-
   return (
     <div className="modal-backdrop" onClick={() => !rendering && onClose()}>
       <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
@@ -211,7 +247,7 @@ export function CoverGeneratorSheet({
           </button>
         </div>
 
-        <div className="modal-body">
+        <div className="modal-body" ref={modalBodyRef}>
           {libraries.length > 1 && (
             <div className="field">
               <label>目标媒体库</label>
@@ -231,10 +267,26 @@ export function CoverGeneratorSheet({
           )}
 
           <div className="cover-preview-frame">
-            {previewUrl ? (
-              <img src={previewUrl} alt="封面预览" />
+            {previewSrc ? (
+              <img
+                key={previewSrc}
+                src={previewSrc}
+                alt="封面预览"
+                className="cover-preview-img"
+                onError={() => {
+                  if (previewMode === 'blob') {
+                    setPreviewMode('data');
+                  } else {
+                    setImgError(
+                      `预览图渲染失败（${result?.MimeType || 'unknown'} · ${formatBytes(
+                        result?.SizeBytes
+                      )}）`
+                    );
+                  }
+                }}
+              />
             ) : (
-              <div className="col" style={{ alignItems: 'center', padding: 16, textAlign: 'center' }}>
+              <div className="cover-preview-placeholder">
                 <Sparkles size={28} color="var(--cyan-main)" />
                 <span className="muted">
                   点击「快速预览」或直接「生成并应用」{activeLib ? `（${activeLib.name}）` : ''}
@@ -268,6 +320,8 @@ export function CoverGeneratorSheet({
               </div>
             )}
           </div>
+
+          {imgError && <div className="banner error">{imgError}</div>}
 
           <div className="row-wrap">
             <button
