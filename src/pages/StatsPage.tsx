@@ -4,6 +4,8 @@ import { ferrofinApi, formatError } from '../api/client';
 import { formatBytes, formatDurationSeconds, formatTimeAgo } from '../api/format';
 import { CLIENT_PLATFORMS } from '../components/ClientAccessCard';
 import { ClientStatsPanel } from '../components/ClientStatsPanel';
+import { PlaybackReportPanel } from '../components/PlaybackReportPanel';
+import { PlaybackSettingsPanel } from '../components/PlaybackSettingsPanel';
 import { RequestStatsPanel } from '../components/RequestStatsPanel';
 import type {
   PlaybackLiveSessionDto,
@@ -29,9 +31,11 @@ const USER_SORTS: Array<{ key: UserSortKey; label: string }> = [
 const HIGH_DAILY_TRAFFIC_BYTES = 30 * 1024 * 1024 * 1024;
 
 export function StatsPage() {
-  const [tab, setTab] = useState<'playback' | 'clients' | 'requests'>('playback');
+  const [tab, setTab] = useState<'playback' | 'report' | 'clients' | 'requests' | 'settings'>('playback');
   const [clientRefresh, setClientRefresh] = useState(0);
   const [requestRefresh, setRequestRefresh] = useState(0);
+  const [reportRefresh, setReportRefresh] = useState(0);
+  const [settingsRefresh, setSettingsRefresh] = useState(0);
   const [rangeDays, setRangeDays] = useState(7);
   const [userSort, setUserSort] = useState<UserSortKey>('BytesDesc');
   const [overview, setOverview] = useState<PlaybackOverviewDto | null>(null);
@@ -95,6 +99,8 @@ export function StatsPage() {
         <button className="btn btn-sm" type="button" onClick={() => {
           if (tab === 'clients') setClientRefresh((value) => value + 1);
           else if (tab === 'requests') setRequestRefresh((value) => value + 1);
+          else if (tab === 'report') setReportRefresh((value) => value + 1);
+          else if (tab === 'settings') setSettingsRefresh((value) => value + 1);
           else void loadAll();
         }} disabled={tab === 'playback' && loading}>
           <RefreshCw size={14} className={tab === 'playback' && loading ? 'spin' : ''} />
@@ -102,29 +108,37 @@ export function StatsPage() {
         </button>
       </div>
 
-      <div className="segmented">
+      <div className="segmented" style={{ flexWrap: 'wrap' }}>
         <button type="button" className={tab === 'playback' ? 'active' : ''} onClick={() => setTab('playback')}>播放统计</button>
-        <button type="button" className={tab === 'clients' ? 'active' : ''} onClick={() => setTab('clients')}>客户端分布</button>
+        <button type="button" className={tab === 'report' ? 'active' : ''} onClick={() => setTab('report')}>深度分析</button>
+        <button type="button" className={tab === 'clients' ? 'active' : ''} onClick={() => setTab('clients')}>客户端</button>
         <button type="button" className={tab === 'requests' ? 'active' : ''} onClick={() => setTab('requests')}>请求频率</button>
+        <button type="button" className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>设置</button>
       </div>
 
-      <div className="segmented">
-        {RANGES.map((r) => (
-          <button
-            key={r.days}
-            type="button"
-            className={rangeDays === r.days ? 'active' : ''}
-            onClick={() => setRangeDays(r.days)}
-          >
-            {r.label}
-          </button>
-        ))}
-      </div>
+      {tab !== 'settings' && (
+        <div className="segmented">
+          {RANGES.map((r) => (
+            <button
+              key={r.days}
+              type="button"
+              className={rangeDays === r.days ? 'active' : ''}
+              onClick={() => setRangeDays(r.days)}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {tab === 'clients' ? (
         <ClientStatsPanel rangeDays={rangeDays} refresh={clientRefresh} />
       ) : tab === 'requests' ? (
         <RequestStatsPanel rangeDays={rangeDays} refresh={requestRefresh} />
+      ) : tab === 'report' ? (
+        <PlaybackReportPanel rangeDays={rangeDays} refresh={reportRefresh} />
+      ) : tab === 'settings' ? (
+        <PlaybackSettingsPanel refresh={settingsRefresh} />
       ) : (
         <>
       {error && <div className="banner error">{error}</div>}
@@ -270,6 +284,12 @@ export function StatsPage() {
                   {u.Plays ?? 0} 次播放 · 完播 {u.CompletedPlays ?? 0} ·{' '}
                   {formatDurationSeconds((u.WatchedMs ?? 0) / 1000)}
                 </div>
+                {u.LastItemName && (
+                  <div className="muted">
+                    最近观看：{u.LastItemName}
+                    {u.LastClient ? ` · ${u.LastClient}` : ''}
+                  </div>
+                )}
                 {(u.MediaBytesSent ?? 0) > 0 && (
                   <div className="muted">媒体流 {formatBytes(u.MediaBytesSent ?? 0)}</div>
                 )}

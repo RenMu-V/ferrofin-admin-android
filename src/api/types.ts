@@ -335,6 +335,8 @@ export interface PlaybackUserRowDto {
   BytesSent?: number;
   MediaBytesSent?: number;
   RequestCount?: number;
+  LastItemName?: string;
+  LastClient?: string;
 }
 
 export interface PlaybackOverviewDto {
@@ -436,4 +438,87 @@ export interface RequestFrequencyDto {
   Clients: ClientRequestFrequencyDto[];
   TopEndpoints: RequestEndpointSummaryDto[];
   RecentTraces: ActionRequestTraceDto[];
+}
+
+export interface BreakdownBucketDto {
+  Label: string;
+  Plays: number;
+  WatchedMs: number;
+}
+
+export interface DailyUserSliceDto {
+  UserId: string;
+  UserName: string;
+  Plays: number;
+  WatchedMs: number;
+}
+
+export interface PlaybackDailyActivityDto {
+  Date: string;
+  Plays: number;
+  WatchedMs: number;
+  UniqueUsers: number;
+  ByUser: DailyUserSliceDto[];
+}
+
+export interface DurationBucketDto {
+  BucketMinutes: number;
+  Label: string;
+  Plays: number;
+}
+
+export interface PlaybackReportDto {
+  RangeDays: number;
+  TotalPlays: number;
+  TotalWatchedMs: number;
+  AvailableItemTypes: string[];
+  DailyActivity: PlaybackDailyActivityDto[];
+  PlayMethods: BreakdownBucketDto[];
+  ItemTypes: BreakdownBucketDto[];
+  Clients: BreakdownBucketDto[];
+  Devices: BreakdownBucketDto[];
+  TopTvShows: BreakdownBucketDto[];
+  TopMovies: BreakdownBucketDto[];
+  WeekdayMs: number[];
+  HourMs: number[];
+  HeatmapMs: number[][];
+  DurationHistogram: DurationBucketDto[];
+}
+
+export interface PlaybackLogEntryDto {
+  StartedAt: string;
+  UserId: string;
+  UserName: string;
+  ItemId: string;
+  ItemName: string;
+  SeriesName?: string;
+  ItemType: string;
+  PlayMethod?: string;
+  Client: string;
+  DeviceName: string;
+  WatchedMs: number;
+  Completed: boolean;
+}
+
+export interface PlaybackDayLogDto {
+  Date: string;
+  Total: number;
+  Items: PlaybackLogEntryDto[];
+}
+
+export interface PlaybackSettingsUserDto {
+  UserId: string;
+  Name: string;
+  Ignored: boolean;
+}
+
+export interface PlaybackStatsSettingsDto {
+  IgnoredUserIds: string[];
+  RetentionDays: number;
+  AvailableUsers: PlaybackSettingsUserDto[];
+}
+
+export interface PlaybackPruneResultDto {
+  DeletedEvents: number;
+  CutoffDate?: string;
 }
