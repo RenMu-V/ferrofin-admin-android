@@ -275,6 +275,8 @@ export type ClientPlatform =
   | 'macos'
   | 'windows'
   | 'linux'
+  | 'tvos'
+  | 'androidtv'
   | 'tv'
   | 'web'
   | 'pc'
