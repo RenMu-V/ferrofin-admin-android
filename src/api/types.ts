@@ -268,7 +268,17 @@ export interface PlaybackLiveSessionDto {
   StartedAt?: string;
 }
 
-export type ClientPlatform = 'pc' | 'ios' | 'android' | 'tv' | 'web' | 'other';
+export type ClientPlatform =
+  | 'android'
+  | 'ios'
+  | 'ipados'
+  | 'macos'
+  | 'windows'
+  | 'linux'
+  | 'tv'
+  | 'web'
+  | 'pc'
+  | 'other';
 export type ClientAccessMode = 'disabled' | 'blacklist' | 'whitelist';
 export type ClientRuleKind = 'app' | 'platform' | 'keyword';
 export type ClientAccessDecision = 'allowed' | 'blocked' | 'mixed';

@@ -4,13 +4,28 @@ import { ferrofinApi, formatError } from '../api/client';
 import type { ClientAccessRule, ClientAccessSettings, ClientPlatform, ClientRuleKind } from '../api/types';
 
 export const CLIENT_PLATFORMS: Record<ClientPlatform, string> = {
-  pc: 'PC', ios: 'iOS / iPadOS', android: 'Android', tv: 'TV', web: '网页', other: '其他 / 未知',
+  android: 'Android',
+  ios: 'iOS',
+  ipados: 'iPadOS',
+  macos: 'macOS',
+  windows: 'Windows',
+  linux: 'Linux',
+  tv: 'TV',
+  web: '网页',
+  pc: 'PC（全部桌面）',
+  other: '其他 / 未知',
 };
 
+export function platformLabel(platform?: string): string {
+  if (!platform) return CLIENT_PLATFORMS.other;
+  return CLIENT_PLATFORMS[platform as ClientPlatform] ?? platform;
+}
+
 const COMMON_APPS = [
-  'Yamby', 'Hills', 'Infuse', 'VidHub', 'SenPlayer', 'Fileball', 'Forward', 'AfuseKt', 'Swiftfin',
-  'Findroid', 'Jellyfin Web', 'Jellyfin Android', 'Jellyfin Android TV', 'Jellyfin iOS',
-  'Jellyfin Media Player', 'Kodi', 'Emby', 'Unknown',
+  'Yamby', 'Hills', 'CapyPlayer', 'FloePlayer', 'Infuse', 'VidHub', 'SenPlayer', 'Fileball',
+  'Forward', 'AfuseKt', 'Swiftfin', 'Findroid', 'Streamyfin', 'Fladder', 'Symfonium', 'Feishin',
+  'Tsukimi', 'Finamp', 'IINA', 'PotPlayer', 'VLC', 'Jellyfin Web', 'Jellyfin Android',
+  'Jellyfin Android TV', 'Jellyfin iOS', 'Jellyfin Media Player', 'Kodi', 'Emby', 'Unknown',
 ];
 
 const RULE_KINDS: Record<ClientRuleKind, string> = { app: '客户端', platform: '平台', keyword: '关键词' };
@@ -142,7 +157,9 @@ export function ClientAccessCard({ access, onSaved }: {
                   {settings[name].length === 0 && <span className="muted">暂无规则</span>}
                   {settings[name].map((rule, index) => (
                     <div className="row-between" key={`${rule.Kind}-${rule.Value}-${index}`}>
-                      <span style={{ overflowWrap: 'anywhere' }}>{RULE_KINDS[rule.Kind]} · {rule.Value}</span>
+                      <span style={{ overflowWrap: 'anywhere' }}>
+                        {RULE_KINDS[rule.Kind]} · {rule.Kind === 'platform' ? platformLabel(rule.Value) : rule.Value}
+                      </span>
                       <button type="button" className="btn btn-sm" onClick={() =>
                         update({ [name]: settings[name].filter((_, position) => position !== index) })
                       }>移除</button>

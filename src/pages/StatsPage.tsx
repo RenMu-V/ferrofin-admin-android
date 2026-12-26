@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Activity, BarChart3, Film, Radio, RefreshCw, Users, X } from 'lucide-react';
 import { ferrofinApi, formatError } from '../api/client';
 import { formatBytes, formatDurationSeconds, formatTimeAgo } from '../api/format';
-import { CLIENT_PLATFORMS } from '../components/ClientAccessCard';
+import { platformLabel } from '../components/ClientAccessCard';
 import { ClientStatsPanel } from '../components/ClientStatsPanel';
 import { PlaybackReportPanel } from '../components/PlaybackReportPanel';
 import { PlaybackSettingsPanel } from '../components/PlaybackSettingsPanel';
@@ -231,7 +231,7 @@ export function StatsPage() {
               </div>
               <div className="muted">
                 {s.UserName || '用户'} · {s.ClientApp || s.Client || '客户端'}
-                {s.Platform && ` · ${CLIENT_PLATFORMS[s.Platform]}`} · {s.PlayMethod || 'DirectPlay'} ·{' '}
+                {s.Platform && ` · ${platformLabel(s.Platform)}`} · {s.PlayMethod || 'DirectPlay'} ·{' '}
                 {formatTimeAgo(s.StartedAt)}
               </div>
             </div>

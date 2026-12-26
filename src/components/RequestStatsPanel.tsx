@@ -7,7 +7,7 @@ import type {
   RequestCategory,
   RequestFrequencyDto,
 } from '../api/types';
-import { CLIENT_PLATFORMS } from './ClientAccessCard';
+import { platformLabel } from './ClientAccessCard';
 
 const CATEGORY_LABELS: Record<RequestCategory, string> = {
   login: '登录与会话',
@@ -198,7 +198,7 @@ export function RequestStatsPanel({ rangeDays, refresh }: { rangeDays: number; r
                       </div>
                     </div>
                     <div className="muted">
-                      {c.Platforms.map((p) => CLIENT_PLATFORMS[p]).join(' / ')}
+                      {c.Platforms.map((p) => platformLabel(p)).join(' / ')}
                       {' · '}均次播放 {c.Plays > 0 ? c.AvgRequestsPerPlay.toFixed(1) : '—'}
                       {c.ErrorRequests > 0 ? ` · 错误 ${c.ErrorRequests}` : ''}
                       {c.LastSeenAt ? ` · ${formatTimeAgo(c.LastSeenAt)}` : ''}
@@ -287,7 +287,7 @@ export function RequestStatsPanel({ rangeDays, refresh }: { rangeDays: number; r
                     </span>
                   </div>
                   <div className="muted">
-                    {t.UserName || '匿名'} · {t.ClientApp} · {CLIENT_PLATFORMS[t.Platform]}
+                    {t.UserName || '匿名'} · {t.ClientApp} · {platformLabel(t.Platform)}
                     {t.Device ? ` · ${t.Device}` : ''} · 耗时{' '}
                     {formatDurationSeconds(t.DurationMs / 1000)}
                     {t.BytesSent > 0 ? ` · ${formatBytes(t.BytesSent)}` : ''} ·{' '}

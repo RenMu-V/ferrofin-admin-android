@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ferrofinApi, formatError } from '../api/client';
 import { formatBytes, formatDurationSeconds, formatTimeAgo } from '../api/format';
 import type { ClientDetailDto, ClientDistributionDto, ClientSummaryDto } from '../api/types';
-import { CLIENT_PLATFORMS, ClientAccessCard, useClientAccess } from './ClientAccessCard';
+import { ClientAccessCard, platformLabel, useClientAccess } from './ClientAccessCard';
 
 const ACCESS_LABELS = { allowed: '允许', blocked: '限制', mixed: '部分限制' };
 const percent = (share: number) => `${Math.round(share * 100)}%`;
@@ -64,10 +64,10 @@ export function ClientStatsPanel({ rangeDays, refresh }: { rangeDays: number; re
             {distribution.Platforms.map((row) => (
               <div className="list-item col" key={row.Name}>
                 <div className="row-between">
-                  <strong>{CLIENT_PLATFORMS[row.Platforms[0]]}</strong>
+                  <strong>{platformLabel(row.Platforms[0] ?? row.Name)}</strong>
                   <span className="chip cyan">流量 {percent(row.TrafficShare)}</span>
                 </div>
-                <meter aria-label={`${CLIENT_PLATFORMS[row.Platforms[0]]}流量占比`} value={row.TrafficShare}
+                <meter aria-label={`${platformLabel(row.Platforms[0] ?? row.Name)}流量占比`} value={row.TrafficShare}
                   min={0} max={1} style={{ width: '100%' }} />
                 <ActivityTotals row={row} />
               </div>
@@ -84,7 +84,7 @@ export function ClientStatsPanel({ rangeDays, refresh }: { rangeDays: number; re
                       {ACCESS_LABELS[row.Access]}
                     </span>
                   </div>
-                  <div className="muted">{row.Platforms.map((platform) => CLIENT_PLATFORMS[platform]).join(' / ')}
+                  <div className="muted">{row.Platforms.map((platform) => platformLabel(platform)).join(' / ')}
                     {' · '}{formatTimeAgo(row.Metrics.LastSeenAt)} · 流量 {percent(row.TrafficShare)}
                   </div>
                   <ActivityTotals row={row} />
@@ -130,7 +130,7 @@ export function ClientStatsPanel({ rangeDays, refresh }: { rangeDays: number; re
                   <strong>客户端原始标识</strong>
                   {detail.Variants.map((variant) => (
                     <div className="list-item col" key={JSON.stringify(variant)}>
-                      <strong>{variant.RawClient || '无 Client'} · {CLIENT_PLATFORMS[variant.Platform]}</strong>
+                      <strong>{variant.RawClient || '无 Client'} · {platformLabel(variant.Platform)}</strong>
                       <span className="muted">{variant.Device || '设备未知'} · {ACCESS_LABELS[variant.Access]}</span>
                       {variant.UserAgent && <span className="muted">{variant.UserAgent}</span>}
                     </div>
