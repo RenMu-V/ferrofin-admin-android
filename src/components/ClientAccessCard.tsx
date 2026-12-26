@@ -69,6 +69,10 @@ export function useClientAccess() {
 
   const save = async () => {
     if (!settings || busy) return false;
+    if (!legacy && settings.Mode === 'whitelist' && settings.Whitelist.length === 0) {
+      setStatus('白名单模式至少需要添加 1 条规则；若仅观察客户端请切换为「仅统计（不拦截）」');
+      return false;
+    }
     setBusy(true);
     try {
       if (legacy) {
@@ -77,7 +81,10 @@ export function useClientAccess() {
         });
         setSettings({ ...settings, ...result });
       } else {
-        setSettings(await ferrofinApi.post<ClientAccessSettings>('/Ferrofin/ClientAccess', settings));
+        setSettings(await ferrofinApi.post<ClientAccessSettings>('/Ferrofin/ClientAccess', {
+          ...settings,
+          AllowUnknown: false,
+        }));
       }
       setStatus('访问设置已生效');
       return true;
@@ -124,21 +131,11 @@ export function ClientAccessCard({ access, onSaved }: {
               <label className="field">访问模式
                 <select className="select" value={settings.Mode}
                   onChange={(event) => update({ Mode: event.target.value as ClientAccessSettings['Mode'] })}>
-                  <option value="disabled">停用名单</option>
+                  <option value="disabled">仅统计（不拦截）</option>
                   <option value="blacklist">黑名单 · 拦截匹配客户端</option>
                   <option value="whitelist">白名单 · 仅允许匹配客户端</option>
                 </select>
               </label>
-              {settings.Mode === 'whitelist' && (
-                <label className="switch-row">
-                  <strong>允许未知客户端</strong>
-                  <span className="switch">
-                    <input type="checkbox" checked={settings.AllowUnknown}
-                      onChange={(event) => update({ AllowUnknown: event.target.checked })} />
-                    <span className="switch-track" />
-                  </span>
-                </label>
-              )}
               {(Object.keys(LISTS) as RuleList[]).map((name) => (
                 <div className="col" key={name}>
                   <strong>{LISTS[name]}</strong>
