@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, RefreshCw, Shuffle, Sparkles, X } from 'lucide-react';
+import { Clock, Loader2, RefreshCw, Shuffle, Sparkles, X } from 'lucide-react';
 import { base64ToBlobUrl, ferrofinApi, formatError, toDataUri } from '../api/client';
 import { computeShuffleExcludes, formatBytes } from '../api/format';
 import type {
@@ -34,7 +34,35 @@ const DEFAULT_CFG: CoverGenerateRequestDto = {
   AccentColor: '',
   BlurSize: 50,
   ColorRatio: 0.8,
+  AutoRotateDays: 0,
 };
+
+const AUTO_ROTATE_OPTIONS: { days: number; label: string }[] = [
+  { days: 0, label: '关闭' },
+  { days: 1, label: '1天一次' },
+  { days: 3, label: '3天一次' },
+  { days: 7, label: '7天一次' },
+  { days: 30, label: '30天一次' },
+];
+
+function formatDateTime(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function formatNextRotation(lastIso: string | undefined, days: number): string {
+  if (!lastIso || days <= 0) return '';
+  const d = new Date(lastIso);
+  if (Number.isNaN(d.getTime())) return '';
+  return formatDateTime(new Date(d.getTime() + days * 86_400_000).toISOString());
+}
 
 function nextRandomSeed(): number {
   return Math.floor(Math.random() * 2_000_000_000) + 1;
@@ -51,6 +79,7 @@ export function CoverGeneratorSheet({
   const [catalog, setCatalog] = useState<CoverCatalogDto | null>(null);
   const [cfg, setCfg] = useState<CoverGenerateRequestDto>(DEFAULT_CFG);
   const [rendering, setRendering] = useState<'preview' | 'generate' | null>(null);
+  const [savingSchedule, setSavingSchedule] = useState(false);
   const [result, setResult] = useState<CoverGenerateResultDto | null>(null);
   const [previewSrc, setPreviewSrc] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<'blob' | 'data'>('blob');
@@ -143,6 +172,8 @@ export function CoverGeneratorSheet({
             TitleZh: saved.TitleZh ?? '',
             TitleEn: saved.TitleEn ?? '',
             AccentColor: saved.AccentColor ?? '',
+            AutoRotateDays: saved.AutoRotateDays ?? 0,
+            LastRotatedAt: saved.LastRotatedAt,
           });
         }
       })
@@ -186,6 +217,7 @@ export function CoverGeneratorSheet({
           SubFont: cfg.SubFont || 'auto',
           BlurSize: cfg.BlurSize,
           ColorRatio: cfg.ColorRatio,
+          AutoRotateDays: cfg.AutoRotateDays ?? 0,
         };
         if (cfg.TitleZh?.trim()) payload.TitleZh = cfg.TitleZh.trim();
         if (cfg.TitleEn?.trim()) payload.TitleEn = cfg.TitleEn.trim();
@@ -208,7 +240,11 @@ export function CoverGeneratorSheet({
         setPreviewMode('blob');
         setImgError(null);
         setResult(data);
-        setCfg((prev) => ({ ...prev, Seed: data.Seed }));
+        setCfg((prev) => ({
+          ...prev,
+          Seed: data.Seed,
+          ...(action === 'generate' && data.Applied ? { LastRotatedAt: new Date().toISOString() } : {}),
+        }));
         modalBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
         if (action === 'generate' && data.Applied) {
           setNotice(
@@ -226,6 +262,52 @@ export function CoverGeneratorSheet({
     },
     [libId, cfg, result, onApplied]
   );
+
+  const saveSchedule = useCallback(async () => {
+    if (!libId) return;
+    setSavingSchedule(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const payload: CoverGenerateRequestDto = {
+        StyleIndex: cfg.StyleIndex,
+        Animated: cfg.Animated,
+        AnimationFormat: cfg.AnimationFormat,
+        AnimationDuration: cfg.AnimationDuration,
+        AnimationFps: cfg.AnimationFps,
+        MainFont: cfg.MainFont || 'auto',
+        SubFont: cfg.SubFont || 'auto',
+        BlurSize: cfg.BlurSize,
+        ColorRatio: cfg.ColorRatio,
+        AutoRotateDays: cfg.AutoRotateDays ?? 0,
+      };
+      if (cfg.TitleZh?.trim()) payload.TitleZh = cfg.TitleZh.trim();
+      if (cfg.TitleEn?.trim()) payload.TitleEn = cfg.TitleEn.trim();
+      if (cfg.AccentColor?.trim()) payload.AccentColor = cfg.AccentColor.trim();
+      if (cfg.Seed !== undefined) payload.Seed = cfg.Seed;
+
+      const saved = await ferrofinApi.post<CoverGenerateRequestDto>(
+        `/Ferrofin/LibraryCover/${encodeURIComponent(libId)}/Config`,
+        payload
+      );
+      const days = saved.AutoRotateDays ?? 0;
+      setCfg((prev) => ({
+        ...prev,
+        AutoRotateDays: days,
+        LastRotatedAt: saved.LastRotatedAt,
+      }));
+      setNotice(days > 0 ? `已保存：每 ${days} 天自动轮换此媒体库封面` : '已保存：关闭自动定时轮换');
+    } catch (err) {
+      setError(`保存轮换设置失败：${formatError(err)}`);
+    } finally {
+      setSavingSchedule(false);
+    }
+  }, [libId, cfg]);
+
+  const busy = Boolean(rendering) || savingSchedule;
+  const autoRotateDays = cfg.AutoRotateDays ?? 0;
+  const lastRotatedLabel = formatDateTime(cfg.LastRotatedAt);
+  const nextRotatedLabel = formatNextRotation(cfg.LastRotatedAt, autoRotateDays);
 
   if (!open) return null;
 
@@ -542,23 +624,72 @@ export function CoverGeneratorSheet({
                 max={1}
                 step={0.05}
                 value={cfg.ColorRatio}
-                disabled={Boolean(rendering)}
+                disabled={busy}
                 onChange={(e) =>
                   setCfg((prev) => ({ ...prev, ColorRatio: Number(e.target.value) }))
                 }
               />
             </div>
           </div>
+
+          <div
+            className="col"
+            style={{
+              gap: 8,
+              padding: 10,
+              borderRadius: 10,
+              border: '1px solid var(--border)',
+              background: 'var(--bg-soft, rgba(127,127,127,0.06))',
+            }}
+          >
+            <div className="row-between">
+              <div className="row" style={{ gap: 6 }}>
+                <Clock size={14} color="var(--cyan-main)" />
+                <strong>自动定时轮换</strong>
+              </div>
+              <button
+                className="btn btn-sm"
+                type="button"
+                disabled={busy || !libId}
+                onClick={() => void saveSchedule()}
+              >
+                {savingSchedule ? '保存中…' : '保存轮换设置'}
+              </button>
+            </div>
+            <div className="row-wrap" style={{ gap: 6 }}>
+              {AUTO_ROTATE_OPTIONS.map((opt) => {
+                const selected = autoRotateDays === opt.days;
+                return (
+                  <button
+                    key={opt.days}
+                    type="button"
+                    className={`btn btn-sm ${selected ? 'btn-primary' : ''}`}
+                    disabled={busy}
+                    onClick={() => setCfg((prev) => ({ ...prev, AutoRotateDays: opt.days }))}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="muted" style={{ fontSize: 12 }}>
+              {autoRotateDays > 0
+                ? lastRotatedLabel
+                  ? `每 ${autoRotateDays} 天自动换图 · 上次：${lastRotatedLabel} · 下次预计：${nextRotatedLabel}`
+                  : `已开启每 ${autoRotateDays} 天自动轮换（后台将自动抽取新海报更新）`
+                : '已关闭自动轮换，仅在点击生成时更新封面'}
+            </div>
+          </div>
         </div>
 
         <div className="modal-footer">
-          <button className="btn" type="button" disabled={Boolean(rendering)} onClick={onClose}>
+          <button className="btn" type="button" disabled={busy} onClick={onClose}>
             关闭
           </button>
           <button
             className="btn btn-primary"
             type="button"
-            disabled={Boolean(rendering) || !libId}
+            disabled={busy || !libId}
             onClick={() => void runRender('generate')}
           >
             <Sparkles size={15} />

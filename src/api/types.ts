@@ -151,6 +151,8 @@ export interface CoverGenerateRequestDto {
   Seed?: number;
   ExcludeItemIds?: string[];
   PinItemIds?: string[];
+  AutoRotateDays?: number;
+  LastRotatedAt?: string;
 }
 
 export interface CoverGenerateResultDto {
