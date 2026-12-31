@@ -95,7 +95,207 @@ export interface VirtualFolderDto {
   PrimaryImageItemId?: string;
   RefreshProgress?: number;
   RefreshStatus?: string;
-  LibraryOptions?: Record<string, unknown>;
+  LibraryOptions?: LibraryOptionsDto;
+}
+
+export interface LibraryOptionInfoDto {
+  Name?: string;
+  DefaultEnabled?: boolean;
+}
+
+export interface LibraryImageOptionDto {
+  Type?: string;
+  Limit?: number;
+  MinWidth?: number;
+}
+
+export interface LibraryTypeOptionsDto {
+  Type?: string;
+  MetadataFetchers?: LibraryOptionInfoDto[];
+  ImageFetchers?: LibraryOptionInfoDto[];
+  SimilarItemProviders?: LibraryOptionInfoDto[];
+  SupportedImageTypes?: string[];
+  DefaultImageOptions?: LibraryImageOptionDto[];
+}
+
+export interface LibraryOptionsResultDto {
+  MetadataSavers?: LibraryOptionInfoDto[];
+  MetadataReaders?: LibraryOptionInfoDto[];
+  SubtitleFetchers?: LibraryOptionInfoDto[];
+  LyricFetchers?: LibraryOptionInfoDto[];
+  MediaSegmentProviders?: LibraryOptionInfoDto[];
+  TypeOptions?: LibraryTypeOptionsDto[];
+}
+
+export interface TypeOptionConfigDto {
+  Type?: string;
+  MetadataFetchers?: string[];
+  MetadataFetcherOrder?: string[];
+  ImageFetchers?: string[];
+  ImageFetcherOrder?: string[];
+  ImageOptions?: LibraryImageOptionDto[];
+  SimilarItemProviders?: string[];
+  SimilarItemProviderOrder?: string[];
+}
+
+export interface LibraryOptionsDto {
+  Enabled?: boolean;
+  EnablePhotos?: boolean;
+  EnableRealtimeMonitor?: boolean;
+  EnableLUFSScan?: boolean;
+  EnableChapterImageExtraction?: boolean;
+  ExtractChapterImagesDuringLibraryScan?: boolean;
+  EnableTrickplayImageExtraction?: boolean;
+  ExtractTrickplayImagesDuringLibraryScan?: boolean;
+  SaveLocalMetadata?: boolean;
+  EnableInternetProviders?: boolean;
+  EnableAutomaticSeriesGrouping?: boolean;
+  EnableEmbeddedTitles?: boolean;
+  EnableEmbeddedExtrasTitles?: boolean;
+  EnableEmbeddedEpisodeInfos?: boolean;
+  AutomaticRefreshIntervalDays?: number;
+  PreferredMetadataLanguage?: string | null;
+  MetadataCountryCode?: string | null;
+  SeasonZeroDisplayName?: string;
+  MetadataSavers?: string[] | null;
+  DisabledLocalMetadataReaders?: string[];
+  LocalMetadataReaderOrder?: string[] | null;
+  DisabledSubtitleFetchers?: string[];
+  SubtitleFetcherOrder?: string[];
+  DisabledMediaSegmentProviders?: string[];
+  MediaSegmentProviderOrder?: string[];
+  SkipSubtitlesIfEmbeddedSubtitlesPresent?: boolean;
+  SkipSubtitlesIfAudioTrackMatches?: boolean;
+  SubtitleDownloadLanguages?: string[] | null;
+  RequirePerfectSubtitleMatch?: boolean;
+  SaveSubtitlesWithMedia?: boolean;
+  SaveLyricsWithMedia?: boolean;
+  SaveTrickplayWithMedia?: boolean;
+  DisabledLyricFetchers?: string[];
+  LyricFetcherOrder?: string[];
+  PreferNonstandardArtistsTag?: boolean;
+  UseCustomTagDelimiters?: boolean;
+  CustomTagDelimiters?: string[];
+  DelimiterWhitelist?: string[];
+  AutomaticallyAddToCollection?: boolean;
+  AllowEmbeddedSubtitles?: string | number;
+  TypeOptions?: TypeOptionConfigDto[];
+  [key: string]: unknown;
+}
+
+export interface ServerSettingOptionDto {
+  Value: string;
+  Label: string;
+  Note?: string;
+}
+
+export type ServerSettingGroup =
+  | 'Network'
+  | 'Library'
+  | 'Trickplay'
+  | 'Images'
+  | 'Providers'
+  | 'Performance'
+  | 'Logging'
+  | 'Plugins'
+  | 'System';
+
+export type ServerSettingKind =
+  | 'Bool'
+  | 'Integer'
+  | 'CountOrAuto'
+  | 'Text'
+  | 'Url'
+  | 'Path'
+  | 'PathList'
+  | 'NumberList'
+  | 'Secret'
+  | 'Choice';
+
+export interface ServerSettingDto {
+  Key: string;
+  Label: string;
+  Group: ServerSettingGroup;
+  Kind: ServerSettingKind;
+  Unit?: string;
+  Description: string;
+  Note?: string;
+  EnvVar?: string;
+  Flag?: string;
+  Default?: string;
+  Value?: unknown;
+  SavedValue?: unknown;
+  Source: string;
+  Editable: boolean;
+  LockedReason?: string;
+  Applies: 'Restart' | 'ProcessRestart' | 'Immediately' | string;
+  Min?: number;
+  Max?: number;
+  Options?: ServerSettingOptionDto[];
+  Store: string;
+  Custom?: boolean;
+}
+
+export interface ServerSettingsDto {
+  ConfigFile: string;
+  ConfigFileWritable: boolean;
+  RestartPending: boolean;
+  Settings: ServerSettingDto[];
+}
+
+export interface ServerSettingsUpdateResultDto {
+  Changed: string[];
+  RestartRequired: boolean;
+  ProcessRestartRequired: string[];
+  AppliedNow: string[];
+}
+
+export interface PlayDailyDto {
+  Date: string;
+  Plays: number;
+  WatchedMs: number;
+  BytesSent?: number;
+}
+
+export interface PlayRecentDto {
+  ItemId: string;
+  ItemName: string;
+  StartedAt: string;
+  WatchedMs: number;
+  Completed: boolean;
+  PlayMethod?: string;
+}
+
+export interface PlayUserDetailDto {
+  Summary: PlaybackUserRowDto;
+  Daily: PlayDailyDto[];
+  Recent: PlayRecentDto[];
+}
+
+export interface PlayItemRowDto {
+  ItemId: string;
+  Name: string;
+  SeriesName?: string;
+  RuntimeMs?: number;
+  Plays: number;
+  UniqueUsers: number;
+  WatchedMs: number;
+  AvgWatchedMs: number;
+  CompletionRate: number;
+  LiveNow: number;
+}
+
+export interface PlayItemUserDto {
+  UserId: string;
+  Name: string;
+  Plays: number;
+  WatchedMs: number;
+}
+
+export interface PlayItemDetailDto {
+  Summary: PlayItemRowDto;
+  Daily: PlayDailyDto[];
+  PerUser: PlayItemUserDto[];
 }
 
 export interface ScheduledTaskDto {

@@ -11,6 +11,8 @@ import type {
   PlaybackLiveSessionDto,
   PlaybackOverviewDto,
   PlaybackUserRowDto,
+  PlayItemDetailDto,
+  PlayUserDetailDto,
 } from '../api/types';
 
 const RANGES = [
@@ -43,7 +45,13 @@ export function StatsPage() {
   const [userRows, setUserRows] = useState<PlaybackUserRowDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [detail, setDetail] = useState<{ title: string; json: string } | null>(null);
+  const [detail, setDetail] = useState<
+    | { title: string; kind: 'loading' }
+    | { title: string; kind: 'error'; message: string }
+    | { title: string; kind: 'user'; data: PlayUserDetailDto }
+    | { title: string; kind: 'item'; data: PlayItemDetailDto }
+    | null
+  >(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -75,12 +83,29 @@ export function StatsPage() {
     if (tab === 'playback') void loadAll();
   }, [loadAll, tab]);
 
-  const openDetail = async (title: string, path: string) => {
+  const openUserDetail = async (userId: string, title: string) => {
+    setDetail({ title, kind: 'loading' });
     try {
-      const data = await ferrofinApi.get<unknown>(path, { query: { RangeDays: rangeDays } });
-      setDetail({ title, json: JSON.stringify(data, null, 2) });
+      const data = await ferrofinApi.get<PlayUserDetailDto>(
+        `/Ferrofin/Playback/Users/${encodeURIComponent(userId)}`,
+        { query: { RangeDays: rangeDays } }
+      );
+      setDetail({ title, kind: 'user', data });
     } catch (err) {
-      setDetail({ title, json: `加载详情失败：${formatError(err)}` });
+      setDetail({ title, kind: 'error', message: `加载用户详情失败：${formatError(err)}` });
+    }
+  };
+
+  const openItemDetail = async (itemId: string, title: string) => {
+    setDetail({ title, kind: 'loading' });
+    try {
+      const data = await ferrofinApi.get<PlayItemDetailDto>(
+        `/Ferrofin/Playback/Items/${encodeURIComponent(itemId)}`,
+        { query: { RangeDays: rangeDays } }
+      );
+      setDetail({ title, kind: 'item', data });
+    } catch (err) {
+      setDetail({ title, kind: 'error', message: `加载影片详情失败：${formatError(err)}` });
     }
   };
 
@@ -188,10 +213,7 @@ export function StatsPage() {
               style={{ cursor: 'pointer' }}
               onClick={() =>
                 u.UserId &&
-                void openDetail(
-                  `${u.Name || '用户'} 流量与播放详情`,
-                  `/Ferrofin/Playback/Users/${encodeURIComponent(u.UserId)}`
-                )
+                void openUserDetail(u.UserId, `${u.Name || '用户'} 流量与播放详情`)
               }
             >
               <div style={{ minWidth: 0, flex: 1 }}>
@@ -269,10 +291,7 @@ export function StatsPage() {
               style={{ cursor: 'pointer' }}
               onClick={() =>
                 u.UserId &&
-                void openDetail(
-                  `${u.Name || '用户'} 流量与播放详情`,
-                  `/Ferrofin/Playback/Users/${encodeURIComponent(u.UserId)}`
-                )
+                void openUserDetail(u.UserId, `${u.Name || '用户'} 流量与播放详情`)
               }
             >
               <div style={{ minWidth: 0, flex: 1 }}>
@@ -327,11 +346,7 @@ export function StatsPage() {
               className="list-item row-between"
               style={{ cursor: 'pointer' }}
               onClick={() =>
-                it.ItemId &&
-                void openDetail(
-                  it.Name || '影片详情',
-                  `/Ferrofin/Playback/Items/${encodeURIComponent(it.ItemId)}`
-                )
+                it.ItemId && void openItemDetail(it.ItemId, it.Name || '影片详情')
               }
             >
               <div style={{ minWidth: 0, flex: 1 }}>
@@ -360,7 +375,153 @@ export function StatsPage() {
               </button>
             </div>
             <div className="modal-body">
-              <pre className="log-pre">{detail.json}</pre>
+              {detail.kind === 'loading' && <div className="muted">正在加载统计详情…</div>}
+              {detail.kind === 'error' && <div className="banner error">{detail.message}</div>}
+              {detail.kind === 'user' && (
+                <div className="col" style={{ gap: 12 }}>
+                  <div className="kpi-grid">
+                    <div className="kpi-box">
+                      <div className="kpi-label">播放次数 / 完播</div>
+                      <div className="kpi-value cyan">
+                        {detail.data.Summary?.Plays ?? 0} / {detail.data.Summary?.CompletedPlays ?? 0}
+                      </div>
+                    </div>
+                    <div className="kpi-box">
+                      <div className="kpi-label">累计观看时长</div>
+                      <div className="kpi-value pink">
+                        {formatDurationSeconds((detail.data.Summary?.WatchedMs ?? 0) / 1000)}
+                      </div>
+                    </div>
+                    <div className="kpi-box">
+                      <div className="kpi-label">出站总流量</div>
+                      <div className="kpi-value">
+                        {formatBytes(detail.data.Summary?.BytesSent ?? 0)}
+                      </div>
+                    </div>
+                    <div className="kpi-box">
+                      <div className="kpi-label">媒体流流量</div>
+                      <div className="kpi-value">
+                        {formatBytes(detail.data.Summary?.MediaBytesSent ?? 0)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const activeDays = (detail.data.Daily ?? []).filter(
+                      (d) => d.Plays > 0 || (d.BytesSent ?? 0) > 0
+                    );
+                    if (activeDays.length === 0) return null;
+                    return (
+                      <div className="card col" style={{ padding: 11, gap: 6 }}>
+                        <strong style={{ fontSize: 13 }}>活跃日期明细</strong>
+                        {activeDays.slice(-14).reverse().map((d) => (
+                          <div key={d.Date} className="row-between list-item">
+                            <span className="mono">{d.Date}</span>
+                            <div className="row" style={{ gap: 6 }}>
+                              <span className="muted">
+                                {d.Plays} 次 · {formatDurationSeconds(d.WatchedMs / 1000)}
+                              </span>
+                              {(d.BytesSent ?? 0) > 0 && (
+                                <span className="chip cyan">{formatBytes(d.BytesSent ?? 0)}</span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+
+                  <div className="card col" style={{ padding: 11, gap: 6 }}>
+                    <strong style={{ fontSize: 13 }}>
+                      近期观看记录（{detail.data.Recent?.length ?? 0}）
+                    </strong>
+                    {(detail.data.Recent ?? []).length === 0 ? (
+                      <div className="muted">该时段内暂无观看记录</div>
+                    ) : (
+                      (detail.data.Recent ?? []).map((r, idx) => (
+                        <div key={`${r.ItemId}-${r.StartedAt}-${idx}`} className="list-item col" style={{ gap: 3 }}>
+                          <div className="row-between">
+                            <strong style={{ fontSize: 13 }}>{r.ItemName || '未命名影片'}</strong>
+                            <span className={`chip ${r.Completed ? 'success' : ''}`}>
+                              {r.Completed ? '已完播' : '未完播'}
+                            </span>
+                          </div>
+                          <div className="muted">
+                            观看 {formatDurationSeconds(r.WatchedMs / 1000)}
+                            {r.PlayMethod ? ` · ${r.PlayMethod}` : ''} · {formatTimeAgo(r.StartedAt)}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {detail.kind === 'item' && (
+                <div className="col" style={{ gap: 12 }}>
+                  {detail.data.Summary?.SeriesName && (
+                    <div className="muted">所属剧集：{detail.data.Summary.SeriesName}</div>
+                  )}
+                  <div className="kpi-grid">
+                    <div className="kpi-box">
+                      <div className="kpi-label">播放次数</div>
+                      <div className="kpi-value cyan">{detail.data.Summary?.Plays ?? 0}</div>
+                    </div>
+                    <div className="kpi-box">
+                      <div className="kpi-label">观看人数</div>
+                      <div className="kpi-value">{detail.data.Summary?.UniqueUsers ?? 0}</div>
+                    </div>
+                    <div className="kpi-box">
+                      <div className="kpi-label">累计观看时长</div>
+                      <div className="kpi-value pink">
+                        {formatDurationSeconds((detail.data.Summary?.WatchedMs ?? 0) / 1000)}
+                      </div>
+                    </div>
+                    <div className="kpi-box">
+                      <div className="kpi-label">完播率</div>
+                      <div className="kpi-value">
+                        {Math.round((detail.data.Summary?.CompletionRate ?? 0) * 100)}%
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="card col" style={{ padding: 11, gap: 6 }}>
+                    <strong style={{ fontSize: 13 }}>
+                      观众明细（{detail.data.PerUser?.length ?? 0}）
+                    </strong>
+                    {(detail.data.PerUser ?? []).length === 0 ? (
+                      <div className="muted">暂无观众记录</div>
+                    ) : (
+                      (detail.data.PerUser ?? []).map((u, idx) => (
+                        <div key={u.UserId || idx} className="row-between list-item">
+                          <strong>{u.Name || '用户'}</strong>
+                          <span className="chip cyan">
+                            {u.Plays} 次 · {formatDurationSeconds(u.WatchedMs / 1000)}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {(() => {
+                    const activeDays = (detail.data.Daily ?? []).filter((d) => d.Plays > 0);
+                    if (activeDays.length === 0) return null;
+                    return (
+                      <div className="card col" style={{ padding: 11, gap: 6 }}>
+                        <strong style={{ fontSize: 13 }}>按日播放记录</strong>
+                        {activeDays.slice(-14).reverse().map((d) => (
+                          <div key={d.Date} className="row-between list-item">
+                            <span className="mono">{d.Date}</span>
+                            <span className="muted">
+                              {d.Plays} 次 · {formatDurationSeconds(d.WatchedMs / 1000)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
             </div>
           </div>
         </div>

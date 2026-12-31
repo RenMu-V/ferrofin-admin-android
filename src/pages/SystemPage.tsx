@@ -11,6 +11,8 @@ import type {
 } from '../api/types';
 import { KeysBackupsPanel, PluginsPanel, TasksPanel } from '../components/SystemSections';
 import { ClientAccessCard, useClientAccess } from '../components/ClientAccessCard';
+import { FerrofinSettingsEditor } from '../components/FerrofinSettingsEditor';
+import { StructuredConfigForm } from '../components/StructuredConfigForm';
 
 interface SystemPageProps {
   theme: ThemeMode;
@@ -22,14 +24,14 @@ interface SystemPageProps {
 type SysSection = 'access' | 'config' | 'tasks' | 'plugins' | 'keys';
 
 const CONFIG_KEYS = [
-  { key: '__system__', label: '常规系统配置 (/System/Configuration)' },
-  { key: '__ferrofin__', label: 'Ferrofin 核心参数 (/Ferrofin/Settings)' },
-  { key: '__branding__', label: '品牌与主题 (/System/Configuration/Branding)' },
-  { key: 'network', label: '网络配置 (network)' },
-  { key: 'encoding', label: '转码与编码 (encoding)' },
-  { key: 'metadata', label: '元数据配置 (metadata)' },
-  { key: 'xbmcmetadata', label: 'NFO 元数据存储 (xbmcmetadata)' },
-  { key: 'livetv', label: '直播电视 (livetv)' },
+  { key: '__system__', label: '常规系统配置' },
+  { key: '__ferrofin__', label: 'Ferrofin 核心参数' },
+  { key: '__branding__', label: '品牌与外观' },
+  { key: 'network', label: '网络配置' },
+  { key: 'encoding', label: '转码与编码' },
+  { key: 'metadata', label: '元数据配置' },
+  { key: 'xbmcmetadata', label: 'NFO 元数据存储' },
+  { key: 'livetv', label: '直播电视' },
 ];
 
 export function SystemPage({
@@ -48,26 +50,42 @@ export function SystemPage({
   const [backups, setBackups] = useState<BackupManifestDto[]>([]);
 
   const [selectedCfgKey, setSelectedCfgKey] = useState('__system__');
-  const [customCfgKey, setCustomCfgKey] = useState('');
-  const [cfgText, setCfgText] = useState('');
+  const [cfgData, setCfgData] = useState<Record<string, unknown> | null>(null);
+  const [cfgLoading, setCfgLoading] = useState(false);
+  const [cfgError, setCfgError] = useState<string | null>(null);
   const [savingCfg, setSavingCfg] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const resolveConfigEndpoint = (key: string): string => {
+  const resolveGetEndpoint = (key: string): string => {
     if (key === '__system__') return '/System/Configuration';
-    if (key === '__ferrofin__') return '/Ferrofin/Settings';
+    if (key === '__branding__') return '/Branding/Configuration';
+    return `/System/Configuration/${encodeURIComponent(key)}`;
+  };
+
+  const resolvePostEndpoint = (key: string): string => {
+    if (key === '__system__') return '/System/Configuration';
     if (key === '__branding__') return '/System/Configuration/Branding';
     return `/System/Configuration/${encodeURIComponent(key)}`;
   };
 
   const loadConfigKey = useCallback(async (key: string) => {
+    if (key === '__ferrofin__') return;
+    setCfgLoading(true);
+    setCfgError(null);
     try {
-      const data = await ferrofinApi.get<unknown>(resolveConfigEndpoint(key));
-      setCfgText(JSON.stringify(data ?? {}, null, 2));
+      const data = await ferrofinApi.get<unknown>(resolveGetEndpoint(key));
+      if (data && typeof data === 'object' && !Array.isArray(data)) {
+        setCfgData(data as Record<string, unknown>);
+      } else {
+        setCfgData({});
+      }
     } catch (err) {
-      setCfgText(`// 读取失败：${formatError(err)}`);
+      setCfgData(null);
+      setCfgError(formatError(err));
+    } finally {
+      setCfgLoading(false);
     }
   }, []);
 
@@ -99,18 +117,18 @@ export function SystemPage({
   }, [loadAll]);
 
   useEffect(() => {
-    if (section === 'config') {
-      void loadConfigKey(customCfgKey.trim() || selectedCfgKey);
+    if (section === 'config' && selectedCfgKey !== '__ferrofin__') {
+      void loadConfigKey(selectedCfgKey);
     }
-  }, [section, selectedCfgKey, customCfgKey, loadConfigKey]);
+  }, [section, selectedCfgKey, loadConfigKey]);
 
   const handleSaveConfig = async () => {
+    if (!cfgData) return;
     setSavingCfg(true);
     try {
-      const parsed = JSON.parse(cfgText);
-      const endpoint = resolveConfigEndpoint(customCfgKey.trim() || selectedCfgKey);
-      await ferrofinApi.post(endpoint, parsed);
+      await ferrofinApi.post(resolvePostEndpoint(selectedCfgKey), cfgData);
       onNotify('服务端配置已保存');
+      await loadConfigKey(selectedCfgKey);
     } catch (err) {
       onNotify(`保存配置失败：${formatError(err)}`);
     } finally {
@@ -195,7 +213,7 @@ export function SystemPage({
           <div className="card-header" style={{ marginBottom: 0 }}>
             <h3 className="card-title">
               <Globe size={16} color="var(--cyan-main)" />
-              服务端全量配置编辑器
+              服务端可视化配置
             </h3>
           </div>
           <div className="field">
@@ -203,10 +221,7 @@ export function SystemPage({
             <select
               className="select"
               value={selectedCfgKey}
-              onChange={(e) => {
-                setCustomCfgKey('');
-                setSelectedCfgKey(e.target.value);
-              }}
+              onChange={(e) => setSelectedCfgKey(e.target.value)}
             >
               {CONFIG_KEYS.map((c) => (
                 <option key={c.key} value={c.key}>
@@ -215,42 +230,41 @@ export function SystemPage({
               ))}
             </select>
           </div>
-          <div className="field">
-            <label>或输入任意命名配置 Key（可选，如 subtitles / migrations）</label>
-            <input
-              className="input mono"
-              placeholder="留空则使用上方下拉模块"
-              value={customCfgKey}
-              onChange={(e) => setCustomCfgKey(e.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label>JSON 配置内容</label>
-            <textarea
-              className="textarea mono"
-              style={{ minHeight: 300 }}
-              value={cfgText}
-              onChange={(e) => setCfgText(e.target.value)}
-            />
-          </div>
-          <div className="row-wrap">
-            <button
-              className="btn btn-sm"
-              type="button"
-              onClick={() => void loadConfigKey(customCfgKey.trim() || selectedCfgKey)}
-            >
-              重新读取
-            </button>
-            <button
-              className="btn btn-primary btn-sm"
-              type="button"
-              disabled={savingCfg}
-              onClick={() => void handleSaveConfig()}
-            >
-              <Save size={14} />
-              {savingCfg ? '保存中…' : '保存配置到服务端'}
-            </button>
-          </div>
+
+          {selectedCfgKey === '__ferrofin__' ? (
+            <FerrofinSettingsEditor onNotify={onNotify} />
+          ) : (
+            <>
+              {cfgLoading && <div className="muted">正在读取服务端配置…</div>}
+              {cfgError && <div className="banner error">读取配置失败：{cfgError}</div>}
+              {!cfgLoading && !cfgError && cfgData && (
+                <StructuredConfigForm
+                  value={cfgData}
+                  onChange={setCfgData}
+                  emptyText="该模块暂无可配置项"
+                />
+              )}
+              <div className="row-wrap">
+                <button
+                  className="btn btn-sm"
+                  type="button"
+                  disabled={cfgLoading || savingCfg}
+                  onClick={() => void loadConfigKey(selectedCfgKey)}
+                >
+                  重新读取
+                </button>
+                <button
+                  className="btn btn-primary btn-sm"
+                  type="button"
+                  disabled={savingCfg || cfgLoading || !cfgData}
+                  onClick={() => void handleSaveConfig()}
+                >
+                  <Save size={14} />
+                  {savingCfg ? '保存中…' : '保存配置到服务端'}
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
 

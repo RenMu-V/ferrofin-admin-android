@@ -12,9 +12,15 @@ import {
   X,
 } from 'lucide-react';
 import { ferrofinApi, formatError } from '../api/client';
-import type { ScheduledTaskDto, VirtualFolderDto } from '../api/types';
+import type {
+  LibraryOptionsDto,
+  LibraryOptionsResultDto,
+  ScheduledTaskDto,
+  VirtualFolderDto,
+} from '../api/types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { CoverGeneratorSheet } from '../components/CoverGeneratorSheet';
+import { LibraryOptionsEditor } from '../components/LibraryOptionsEditor';
 import { ServerFolderPickerSheet } from '../components/ServerFolderPickerSheet';
 
 interface LibrariesPageProps {
@@ -48,7 +54,9 @@ export function LibrariesPage({ onNotify }: LibrariesPageProps) {
 
   const [editTarget, setEditTarget] = useState<VirtualFolderDto | null>(null);
   const [addPathInput, setAddPathInput] = useState('');
-  const [optionsJson, setOptionsJson] = useState('');
+  const [optionsDraft, setOptionsDraft] = useState<LibraryOptionsDto>({});
+  const [availableOptions, setAvailableOptions] = useState<LibraryOptionsResultDto | null>(null);
+  const [loadingAvailable, setLoadingAvailable] = useState(false);
 
   const [folderPicker, setFolderPicker] = useState<'new' | 'edit' | null>(null);
 
@@ -233,19 +241,48 @@ export function LibrariesPage({ onNotify }: LibrariesPageProps) {
     }
   };
 
+  const openEditLibrary = useCallback(async (vf: VirtualFolderDto) => {
+    setEditTarget(vf);
+    setAddPathInput('');
+    setOptionsDraft({ ...(vf.LibraryOptions || {}) });
+    setAvailableOptions(null);
+    setLoadingAvailable(true);
+    try {
+      const avail = await ferrofinApi.get<LibraryOptionsResultDto>('/Libraries/AvailableOptions', {
+        query: {
+          ...(vf.CollectionType ? { libraryContentType: vf.CollectionType } : {}),
+          isNewLibrary: false,
+        },
+      });
+      setAvailableOptions(avail);
+    } catch {
+      /* fallback to existing TypeOptions inside LibraryOptions */
+    } finally {
+      setLoadingAvailable(false);
+    }
+  }, []);
+
   const handleAddPath = async () => {
     if (!editTarget?.Name || !addPathInput.trim()) return;
+    const newLoc = addPathInput.trim();
     setBusy(true);
     try {
       await ferrofinApi.post(
         '/Library/VirtualFolders/Paths',
-        { Name: editTarget.Name, Path: addPathInput.trim() },
+        { Name: editTarget.Name, Path: newLoc },
         { query: { refreshLibrary: true } }
       );
       onNotify('已添加目录路径');
       setAddPathInput('');
+      setEditTarget((prev) =>
+        prev
+          ? {
+              ...prev,
+              Locations: [...(prev.Locations || []), newLoc],
+            }
+          : null
+      );
       await loadAll();
-      setEditTarget(null);
     } catch (err) {
       onNotify(`添加路径失败：${formatError(err)}`);
     } finally {
@@ -260,8 +297,15 @@ export function LibrariesPage({ onNotify }: LibrariesPageProps) {
         query: { name: folderName, path: p, refreshLibrary: true },
       });
       onNotify('已移除目录路径');
+      setEditTarget((prev) =>
+        prev
+          ? {
+              ...prev,
+              Locations: (prev.Locations || []).filter((x) => x !== p),
+            }
+          : null
+      );
       await loadAll();
-      setEditTarget(null);
     } catch (err) {
       onNotify(`移除路径失败：${formatError(err)}`);
     } finally {
@@ -273,12 +317,11 @@ export function LibrariesPage({ onNotify }: LibrariesPageProps) {
     if (!editTarget?.ItemId) return;
     setBusy(true);
     try {
-      const parsed = JSON.parse(optionsJson) as Record<string, unknown>;
       await ferrofinApi.post('/Library/VirtualFolders/LibraryOptions', {
         Id: editTarget.ItemId,
-        LibraryOptions: parsed,
+        LibraryOptions: optionsDraft,
       });
-      onNotify('已保存媒体库高级选项');
+      onNotify('已保存媒体库选项');
       setEditTarget(null);
       await loadAll();
     } catch (err) {
@@ -381,11 +424,7 @@ export function LibrariesPage({ onNotify }: LibrariesPageProps) {
             <button
               className="btn btn-sm"
               type="button"
-              onClick={() => {
-                setEditTarget(vf);
-                setAddPathInput('');
-                setOptionsJson(JSON.stringify(vf.LibraryOptions || {}, null, 2));
-              }}
+              onClick={() => void openEditLibrary(vf)}
             >
               <SlidersHorizontal size={13} />
               路径与选项
@@ -584,12 +623,13 @@ export function LibrariesPage({ onNotify }: LibrariesPageProps) {
                 </button>
               </div>
               <div className="field">
-                <label>LibraryOptions（刮削器 / NFO / 实时监控完整 JSON）</label>
-                <textarea
-                  className="textarea mono"
-                  style={{ minHeight: 200 }}
-                  value={optionsJson}
-                  onChange={(e) => setOptionsJson(e.target.value)}
+                <label>媒体库刮削与播放选项</label>
+                <LibraryOptionsEditor
+                  collectionType={editTarget.CollectionType}
+                  value={optionsDraft}
+                  available={availableOptions}
+                  loadingAvailable={loadingAvailable}
+                  onChange={setOptionsDraft}
                 />
               </div>
             </div>

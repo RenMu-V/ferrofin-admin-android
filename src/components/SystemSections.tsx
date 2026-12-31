@@ -20,6 +20,7 @@ import type {
   ScheduledTaskDto,
 } from '../api/types';
 import { ConfirmDialog } from './ConfirmDialog';
+import { StructuredConfigForm } from './StructuredConfigForm';
 
 export function TasksPanel({
   tasks,
@@ -111,10 +112,15 @@ export function PluginsPanel({
   onReload: () => Promise<void>;
   onNotify: (msg: string) => void;
 }) {
-  const [cfgModal, setCfgModal] = useState<{ plugin: PluginInfoDto; json: string } | null>(null);
-  const [originsModal, setOriginsModal] = useState<{ plugin: PluginInfoDto; text: string } | null>(
-    null
-  );
+  const [cfgModal, setCfgModal] = useState<{
+    plugin: PluginInfoDto;
+    data: Record<string, unknown>;
+  } | null>(null);
+  const [originsModal, setOriginsModal] = useState<{
+    plugin: PluginInfoDto;
+    items: string[];
+    draft: string;
+  } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<PluginInfoDto | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -125,7 +131,11 @@ export function PluginsPanel({
       const cfg = await ferrofinApi.get<unknown>(
         `/Plugins/${encodeURIComponent(p.Id)}/Configuration`
       );
-      setCfgModal({ plugin: p, json: JSON.stringify(cfg ?? {}, null, 2) });
+      const obj =
+        cfg && typeof cfg === 'object' && !Array.isArray(cfg)
+          ? (cfg as Record<string, unknown>)
+          : {};
+      setCfgModal({ plugin: p, data: obj });
     } catch (err) {
       onNotify(`读取插件配置失败：${formatError(err)}`);
     } finally {
@@ -140,7 +150,10 @@ export function PluginsPanel({
       const origins = await ferrofinApi.get<unknown>(
         `/Plugins/${encodeURIComponent(p.Id)}/HttpOrigins`
       );
-      setOriginsModal({ plugin: p, text: JSON.stringify(origins ?? [], null, 2) });
+      const list = Array.isArray(origins)
+        ? origins.map((x) => String(x)).filter(Boolean)
+        : [];
+      setOriginsModal({ plugin: p, items: list, draft: '' });
     } catch (err) {
       onNotify(`读取白名单失败：${formatError(err)}`);
     } finally {
@@ -263,11 +276,10 @@ export function PluginsPanel({
               </button>
             </div>
             <div className="modal-body">
-              <textarea
-                className="textarea mono"
-                style={{ minHeight: 280 }}
-                value={cfgModal.json}
-                onChange={(e) => setCfgModal({ ...cfgModal, json: e.target.value })}
+              <StructuredConfigForm
+                value={cfgModal.data}
+                onChange={(next) => setCfgModal({ ...cfgModal, data: next })}
+                emptyText="该插件暂无可配置项"
               />
             </div>
             <div className="modal-footer">
@@ -281,10 +293,9 @@ export function PluginsPanel({
                 onClick={async () => {
                   setBusy(true);
                   try {
-                    const parsed = JSON.parse(cfgModal.json);
                     await ferrofinApi.post(
                       `/Plugins/${encodeURIComponent(cfgModal.plugin.Id!)}/Configuration`,
-                      parsed
+                      cfgModal.data
                     );
                     onNotify(`已保存插件「${cfgModal.plugin.Name}」配置`);
                     setCfgModal(null);
@@ -312,12 +323,64 @@ export function PluginsPanel({
               </button>
             </div>
             <div className="modal-body">
-              <textarea
-                className="textarea mono"
-                style={{ minHeight: 200 }}
-                value={originsModal.text}
-                onChange={(e) => setOriginsModal({ ...originsModal, text: e.target.value })}
-              />
+              <div className="muted">
+                允许该插件向外发起网络请求的来源域名（例如 <span className="mono">https://api.example.com</span>）。
+              </div>
+              <div className="col" style={{ gap: 6 }}>
+                {originsModal.items.length === 0 ? (
+                  <div className="muted">当前白名单为空</div>
+                ) : (
+                  originsModal.items.map((origin, idx) => (
+                    <div key={`${origin}-${idx}`} className="row-between list-item">
+                      <span className="mono" style={{ wordBreak: 'break-all' }}>
+                        {origin}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        onClick={() =>
+                          setOriginsModal({
+                            ...originsModal,
+                            items: originsModal.items.filter((_, i) => i !== idx),
+                          })
+                        }
+                      >
+                        移除
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="row" style={{ gap: 6 }}>
+                <input
+                  className="input mono"
+                  style={{ flex: 1, minWidth: 0 }}
+                  placeholder="https://api.example.com"
+                  value={originsModal.draft}
+                  onChange={(e) => setOriginsModal({ ...originsModal, draft: e.target.value })}
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={!originsModal.draft.trim()}
+                  onClick={() => {
+                    const next = originsModal.draft.trim();
+                    if (!next) return;
+                    if (!originsModal.items.includes(next)) {
+                      setOriginsModal({
+                        ...originsModal,
+                        items: [...originsModal.items, next],
+                        draft: '',
+                      });
+                    } else {
+                      setOriginsModal({ ...originsModal, draft: '' });
+                    }
+                  }}
+                >
+                  <Plus size={14} />
+                  添加
+                </button>
+              </div>
             </div>
             <div className="modal-footer">
               <button className="btn" type="button" onClick={() => setOriginsModal(null)}>
@@ -330,10 +393,14 @@ export function PluginsPanel({
                 onClick={async () => {
                   setBusy(true);
                   try {
-                    const parsed = JSON.parse(originsModal.text);
+                    const trimmed = originsModal.draft.trim();
+                    const finalItems =
+                      trimmed && !originsModal.items.includes(trimmed)
+                        ? [...originsModal.items, trimmed]
+                        : originsModal.items;
                     await ferrofinApi.put(
                       `/Plugins/${encodeURIComponent(originsModal.plugin.Id!)}/HttpOrigins`,
-                      parsed
+                      finalItems
                     );
                     onNotify('已保存 HTTP 白名单');
                     setOriginsModal(null);
