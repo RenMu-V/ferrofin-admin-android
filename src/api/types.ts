@@ -115,6 +115,12 @@ export interface ScheduledTaskDto {
   Triggers?: Array<Record<string, unknown>>;
 }
 
+export interface FileSystemEntryInfo {
+  Name: string;
+  Path: string;
+  Type: string;
+}
+
 export interface CoverStyleDto {
   Index: number;
   Name: string;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Edit3,
+  FolderOpen,
   FolderPlus,
   Image as ImageIcon,
   Plus,
@@ -14,6 +15,7 @@ import { ferrofinApi, formatError } from '../api/client';
 import type { ScheduledTaskDto, VirtualFolderDto } from '../api/types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { CoverGeneratorSheet } from '../components/CoverGeneratorSheet';
+import { ServerFolderPickerSheet } from '../components/ServerFolderPickerSheet';
 
 interface LibrariesPageProps {
   onNotify: (msg: string) => void;
@@ -47,6 +49,8 @@ export function LibrariesPage({ onNotify }: LibrariesPageProps) {
   const [editTarget, setEditTarget] = useState<VirtualFolderDto | null>(null);
   const [addPathInput, setAddPathInput] = useState('');
   const [optionsJson, setOptionsJson] = useState('');
+
+  const [folderPicker, setFolderPicker] = useState<'new' | 'edit' | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<VirtualFolderDto | null>(null);
   const [busy, setBusy] = useState(false);
@@ -116,6 +120,20 @@ export function LibrariesPage({ onNotify }: LibrariesPageProps) {
         .map((f) => ({ id: f.ItemId, name: f.Name || f.ItemId })),
     [folders]
   );
+
+  const quickFolderPaths = useMemo(() => {
+    const parents = new Set<string>();
+    for (const vf of folders) {
+      for (const loc of vf.Locations || []) {
+        const clean = loc.replace(/\/+$/, '');
+        const idx = clean.lastIndexOf('/');
+        if (idx > 0) {
+          parents.add(clean.slice(0, idx));
+        }
+      }
+    }
+    return Array.from(parents);
+  }, [folders]);
 
   const handleScanAll = async () => {
     try {
@@ -437,12 +455,24 @@ export function LibrariesPage({ onNotify }: LibrariesPageProps) {
               </div>
               <div className="field">
                 <label>服务端目录路径</label>
-                <input
-                  className="input mono"
-                  placeholder="/home/Symlink/..."
-                  value={newPath}
-                  onChange={(e) => setNewPath(e.target.value)}
-                />
+                <div className="row" style={{ gap: 6 }}>
+                  <input
+                    className="input mono"
+                    style={{ flex: 1, minWidth: 0 }}
+                    placeholder="/home/Symlink/..."
+                    value={newPath}
+                    onChange={(e) => setNewPath(e.target.value)}
+                  />
+                  <button
+                    className="btn btn-sm"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setFolderPicker('new')}
+                  >
+                    <FolderOpen size={14} />
+                    浏览
+                  </button>
+                </div>
               </div>
             </div>
             <div className="modal-footer">
@@ -527,13 +557,23 @@ export function LibrariesPage({ onNotify }: LibrariesPageProps) {
                   </div>
                 ))}
               </div>
-              <div className="row">
+              <div className="row" style={{ gap: 6 }}>
                 <input
                   className="input mono"
+                  style={{ flex: 1, minWidth: 0 }}
                   placeholder="新增服务端目录路径"
                   value={addPathInput}
                   onChange={(e) => setAddPathInput(e.target.value)}
                 />
+                <button
+                  className="btn btn-sm"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setFolderPicker('edit')}
+                >
+                  <FolderOpen size={14} />
+                  浏览
+                </button>
                 <button
                   className="btn btn-primary btn-sm"
                   type="button"
@@ -569,6 +609,25 @@ export function LibrariesPage({ onNotify }: LibrariesPageProps) {
           </div>
         </div>
       )}
+
+      <ServerFolderPickerSheet
+        open={folderPicker !== null}
+        initialPath={folderPicker === 'new' ? newPath : addPathInput}
+        quickPaths={quickFolderPaths}
+        title={folderPicker === 'new' ? '选择媒体库目录' : '选择要添加的目录'}
+        onClose={() => setFolderPicker(null)}
+        onSelect={(picked) => {
+          if (folderPicker === 'new') {
+            setNewPath(picked);
+            if (!newName.trim()) {
+              const base = picked.replace(/\/+$/, '').split('/').pop();
+              if (base) setNewName(base);
+            }
+          } else {
+            setAddPathInput(picked);
+          }
+        }}
+      />
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
