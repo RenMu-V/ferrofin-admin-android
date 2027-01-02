@@ -10,7 +10,13 @@ import {
 } from 'lucide-react';
 import { ferrofinApi, formatError } from '../api/client';
 import { formatTimeAgo } from '../api/format';
-import type { DeviceInfoDto, UserDto, UserPolicyDto, VirtualFolderDto } from '../api/types';
+import type {
+  ClientAccessSettings,
+  DeviceInfoDto,
+  UserDto,
+  UserPolicyDto,
+  VirtualFolderDto,
+} from '../api/types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 
 interface UsersPageProps {
@@ -22,6 +28,7 @@ export function UsersPage({ onNotify }: UsersPageProps) {
   const [users, setUsers] = useState<UserDto[]>([]);
   const [devices, setDevices] = useState<DeviceInfoDto[]>([]);
   const [libraries, setLibraries] = useState<VirtualFolderDto[]>([]);
+  const [clientAccess, setClientAccess] = useState<ClientAccessSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,6 +38,9 @@ export function UsersPage({ onNotify }: UsersPageProps) {
 
   const [editUser, setEditUser] = useState<UserDto | null>(null);
   const [policyDraft, setPolicyDraft] = useState<UserPolicyDto>({});
+  // 'inherit' = follow global, 'unlimited' = 0, '1'..'5', or 'custom'
+  const [streamLimitMode, setStreamLimitMode] = useState<string>('inherit');
+  const [streamLimitCustom, setStreamLimitCustom] = useState<number>(6);
 
   const [pwdUser, setPwdUser] = useState<UserDto | null>(null);
   const [pwdValue, setPwdValue] = useState('');
@@ -46,14 +56,16 @@ export function UsersPage({ onNotify }: UsersPageProps) {
     setLoading(true);
     setError(null);
     try {
-      const [uList, dResp, libs] = await Promise.all([
+      const [uList, dResp, libs, accessCfg] = await Promise.all([
         ferrofinApi.get<UserDto[]>('/Users'),
         ferrofinApi.get<{ Items?: DeviceInfoDto[] }>('/Devices').catch(() => ({ Items: [] })),
         ferrofinApi.get<VirtualFolderDto[]>('/Library/VirtualFolders').catch(() => []),
+        ferrofinApi.get<ClientAccessSettings>('/Ferrofin/ClientAccess').catch(() => null),
       ]);
       setUsers(Array.isArray(uList) ? uList : []);
       setDevices(dResp?.Items ?? []);
       setLibraries(Array.isArray(libs) ? libs : []);
+      setClientAccess(accessCfg);
     } catch (err) {
       setError(formatError(err));
     } finally {
@@ -85,11 +97,41 @@ export function UsersPage({ onNotify }: UsersPageProps) {
     }
   };
 
+  const lookupUserStreamOverride = (userId: string): number | undefined => {
+    const map = clientAccess?.UserMaxStreams;
+    if (!map) return undefined;
+    const compact = userId.replace(/-/g, '').toLowerCase();
+    for (const [k, v] of Object.entries(map)) {
+      if (k.replace(/-/g, '').toLowerCase() === compact) return v;
+    }
+    return undefined;
+  };
+
   const handleSavePolicy = async () => {
     if (!editUser) return;
     setBusy(true);
     try {
       await ferrofinApi.post(`/Users/${encodeURIComponent(editUser.Id)}/Policy`, policyDraft);
+      if (clientAccess && !policyDraft.IsAdministrator) {
+        const nextMap: Record<string, number> = { ...(clientAccess.UserMaxStreams || {}) };
+        const compact = editUser.Id.replace(/-/g, '').toLowerCase();
+        for (const k of Object.keys(nextMap)) {
+          if (k.replace(/-/g, '').toLowerCase() === compact) delete nextMap[k];
+        }
+        if (streamLimitMode === 'unlimited') {
+          nextMap[editUser.Id] = 0;
+        } else if (streamLimitMode === 'custom') {
+          nextMap[editUser.Id] = Math.max(1, Math.min(100, Math.floor(streamLimitCustom || 1)));
+        } else if (streamLimitMode !== 'inherit') {
+          nextMap[editUser.Id] = Math.max(1, Math.min(100, Number(streamLimitMode) || 1));
+        }
+        const savedAccess = await ferrofinApi.post<ClientAccessSettings>('/Ferrofin/ClientAccess', {
+          ...clientAccess,
+          AllowUnknown: false,
+          UserMaxStreams: nextMap,
+        });
+        setClientAccess(savedAccess);
+      }
       onNotify(`已更新「${editUser.Name}」的权限策略`);
       setEditUser(null);
       await loadAll();
@@ -184,6 +226,21 @@ export function UsersPage({ onNotify }: UsersPageProps) {
                     ) : (
                       <span className="chip pink">允许转码</span>
                     )}
+                    {!p.IsAdministrator && (() => {
+                      const override = lookupUserStreamOverride(u.Id);
+                      const globalLimit = clientAccess?.MaxConcurrentStreams ?? 0;
+                      if (override !== undefined) {
+                        return (
+                          <span className={`chip ${override === 0 ? 'success' : 'warn'}`}>
+                            {override === 0 ? '播放不限(独享)' : `限 ${override} 路播放`}
+                          </span>
+                        );
+                      }
+                      if (globalLimit > 0) {
+                        return <span className="chip">限 {globalLimit} 路(全局)</span>;
+                      }
+                      return null;
+                    })()}
                   </div>
                   <span className="muted">{formatTimeAgo(u.LastActivityDate)}</span>
                 </div>
@@ -195,6 +252,20 @@ export function UsersPage({ onNotify }: UsersPageProps) {
                     onClick={() => {
                       setEditUser(u);
                       setPolicyDraft({ ...(u.Policy || {}) });
+                      const ov = lookupUserStreamOverride(u.Id);
+                      if (ov === undefined) {
+                        setStreamLimitMode('inherit');
+                        setStreamLimitCustom(6);
+                      } else if (ov === 0) {
+                        setStreamLimitMode('unlimited');
+                        setStreamLimitCustom(6);
+                      } else if (ov <= 5) {
+                        setStreamLimitMode(String(ov));
+                        setStreamLimitCustom(6);
+                      } else {
+                        setStreamLimitMode('custom');
+                        setStreamLimitCustom(ov);
+                      }
                     }}
                   >
                     <Shield size={13} />
@@ -363,8 +434,54 @@ export function UsersPage({ onNotify }: UsersPageProps) {
                 </div>
               ))}
 
+              {clientAccess && !policyDraft.IsAdministrator && (
+                <div className="field">
+                  <label>同时播放路数严格限制</label>
+                  <select
+                    className="select"
+                    value={streamLimitMode}
+                    onChange={(e) => setStreamLimitMode(e.target.value)}
+                  >
+                    <option value="inherit">
+                      跟随全局设置（当前：
+                      {(clientAccess.MaxConcurrentStreams ?? 0) > 0
+                        ? `最多 ${clientAccess.MaxConcurrentStreams} 路`
+                        : '不限制'}
+                      ）
+                    </option>
+                    <option value="unlimited">不限制（单号豁免）</option>
+                    <option value="1">最多同时播放 1 路</option>
+                    <option value="2">最多同时播放 2 路</option>
+                    <option value="3">最多同时播放 3 路</option>
+                    <option value="4">最多同时播放 4 路</option>
+                    <option value="5">最多同时播放 5 路</option>
+                    <option value="custom">自定义路数…</option>
+                  </select>
+                  {streamLimitMode === 'custom' && (
+                    <div className="row" style={{ gap: 6, marginTop: 6 }}>
+                      <input
+                        className="input mono"
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={streamLimitCustom}
+                        onChange={(e) =>
+                          setStreamLimitCustom(
+                            Math.max(1, Math.min(100, Math.floor(Number(e.target.value) || 1)))
+                          )
+                        }
+                      />
+                      <span className="chip">路</span>
+                    </div>
+                  )}
+                  <div className="muted">
+                    与下方登录会话数独立：允许多端同时登录，仅严格限制同时拉流播放视频的路数。
+                  </div>
+                </div>
+              )}
+
               <div className="field">
-                <label>最大同时在线会话数（0 表示不限制）</label>
+                <label>最大同时在线会话数（登录设备限制，0 表示不限制）</label>
                 <input
                   className="input"
                   type="number"

@@ -116,6 +116,15 @@ export function useClientAccess() {
   return { settings, busy, legacy, status, load, update, add, save };
 }
 
+const STREAM_PRESETS = [
+  { value: 0, label: '不限制' },
+  { value: 1, label: '1 路' },
+  { value: 2, label: '2 路' },
+  { value: 3, label: '3 路' },
+  { value: 4, label: '4 路' },
+  { value: 5, label: '5 路' },
+];
+
 export function ClientAccessCard({ access, onSaved }: {
   access: ReturnType<typeof useClientAccess>;
   onSaved?: () => void;
@@ -124,7 +133,10 @@ export function ClientAccessCard({ access, onSaved }: {
   const [list, setList] = useState<RuleList>('Blacklist');
   const [kind, setKind] = useState<ClientRuleKind>('app');
   const [value, setValue] = useState('');
+  const [customStreamMode, setCustomStreamMode] = useState(false);
   const suggestions = useId();
+  const maxStreams = Math.max(0, Math.min(100, Number(settings?.MaxConcurrentStreams ?? 0) || 0));
+  const showCustomStream = customStreamMode || maxStreams > 5;
 
   return (
     <section className="card col">
@@ -145,6 +157,54 @@ export function ClientAccessCard({ access, onSaved }: {
           </label>
           {!legacy && (
             <>
+              <div className="field">
+                <label>单账号同时播放路数严格限制</label>
+                <div className="muted">
+                  允许多台设备同时登录浏览，但严格限制单号同时播放视频路数（管理员豁免；可在「用户与设备」单独覆盖单个账号）。
+                </div>
+                <div className="segmented" style={{ flexWrap: 'wrap' }}>
+                  {STREAM_PRESETS.map((preset) => (
+                    <button
+                      key={preset.value}
+                      type="button"
+                      className={!showCustomStream && maxStreams === preset.value ? 'active' : ''}
+                      onClick={() => {
+                        setCustomStreamMode(false);
+                        update({ MaxConcurrentStreams: preset.value });
+                      }}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className={showCustomStream ? 'active' : ''}
+                    onClick={() => {
+                      setCustomStreamMode(true);
+                      if (maxStreams <= 5) update({ MaxConcurrentStreams: 6 });
+                    }}
+                  >
+                    自定义
+                  </button>
+                </div>
+                {showCustomStream && (
+                  <div className="row" style={{ gap: 6, marginTop: 4 }}>
+                    <input
+                      className="input mono"
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={maxStreams || ''}
+                      placeholder="1 ~ 100"
+                      onChange={(event) => {
+                        const n = Math.max(1, Math.min(100, Math.floor(Number(event.target.value) || 1)));
+                        update({ MaxConcurrentStreams: n });
+                      }}
+                    />
+                    <span className="chip">路</span>
+                  </div>
+                )}
+              </div>
               <label className="field">访问模式
                 <select className="select" value={settings.Mode}
                   onChange={(event) => update({ Mode: event.target.value as ClientAccessSettings['Mode'] })}>

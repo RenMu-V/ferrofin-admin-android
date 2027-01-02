@@ -504,6 +504,8 @@ export interface ClientAccessSettings {
   AllowUnknown: boolean;
   Blacklist: ClientAccessRule[];
   Whitelist: ClientAccessRule[];
+  MaxConcurrentStreams?: number;
+  UserMaxStreams?: Record<string, number>;
 }
 
 export interface ClientMetricsDto {
